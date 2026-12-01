@@ -42,7 +42,7 @@ Then open `http://127.0.0.1:8000/` and add `http://127.0.0.1:8000/` in your app'
 
 ## Using Claude Code here
 
-The repo's `.claude/settings.json` has a hook that stops Claude Code from running `gh pr create` until `README.md` has changed on the branch. If a change really doesn't need a README update, open the PR yourself.
+The repo's `.claude/settings.json` has a hook that stops Claude Code from running `gh pr create` until `README.md` has changed on the branch. It only applies to PRs for this repo: it skips commands that name another repo with `--repo`/`-R`, or that run while the session is inside another git repo. If a change really doesn't need a README update, open the PR yourself.
 
 ## Reporting bugs
 
