@@ -28,6 +28,7 @@ test("reads Exportify columns", () => {
     tempo: null,
     key: null,
     mode: null,
+    energy: null,
   });
   assert.equal(firstArtist(row.artists), "Tyler, The Creator");
 });
@@ -52,14 +53,15 @@ test("reads the full current Exportify header", () => {
   values[header.indexOf("Key")] = "9";
   values[header.indexOf("Mode")] = "0";
   values[header.indexOf("Tempo")] = "123.987";
+  values[header.indexOf("Energy")] = "0.812";
   const [row] = readRows(csv([values], header));
   assert.deepEqual([row.uri, row.name, row.album, row.artists], [uri(1), "Song", "Album", "A;B"]);
-  assert.deepEqual([row.tempo, row.key, row.mode], [123.987, 9, 0]);
+  assert.deepEqual([row.tempo, row.key, row.mode, row.energy], [123.987, 9, 0, 0.812]);
 });
 
-test("blank or non-numeric Tempo/Key/Mode read as null", () => {
-  const [row] = readRows(csv([[uri(1), "", "n/a", "x"]], ["Track URI", "Tempo", "Key", "Mode"]));
-  assert.deepEqual([row.tempo, row.key, row.mode], [null, null, null]);
+test("blank or non-numeric Tempo/Key/Mode/Energy read as null", () => {
+  const [row] = readRows(csv([[uri(1), "", "n/a", "x", ""]], ["Track URI", "Tempo", "Key", "Mode", "Energy"]));
+  assert.deepEqual([row.tempo, row.key, row.mode, row.energy], [null, null, null, null]);
 });
 
 test("rejects an unrelated CSV", () => {

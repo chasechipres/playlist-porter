@@ -81,14 +81,21 @@ Split playlists are matched part by part, so `Name (Part 2 of 3)` updates the pl
 
 ### Flow order
 
-Tick **Flow order** to reorder each CSV like a DJ set before it's imported. It uses only Exportify's `Tempo`, `Key` and `Mode` columns:
+Tick **Flow order** to reorder each CSV like a DJ set before it's imported. It uses Exportify's `Key`, `Mode`, `Tempo` and `Energy` columns:
 
 - Each track's key and mode become a [Camelot](https://mixedinkey.com/camelot-wheel/) code: minor keys are `A`, major keys are `B` (C major is `8B`, A minor is `8A`).
 - A next key is compatible if it has the same code, is one number away with the same letter (`8A` → `7A` or `9A`; `12` wraps to `1`), or is the other letter at the same number (`8A` ↔ `8B`).
 - The next track's tempo must be within about 6% of the current one. Half and double time count, so 70 BPM can follow 140 BPM.
-- The set starts with the track you pick, then repeatedly takes the closest compatible track. For the first 70% of the set it leans about 1% faster each step (a gentle build), then about 1% slower (the cool-down). "Closest" is mostly about tempo, with a small penalty for changing key (one step on the wheel weighs about the same as 1% BPM).
-- If no compatible track is left, it takes the nearest remaining one so nothing is dropped.
+- The set starts with the track you pick. At each step, among the tracks that pass both rules, it takes the one whose Energy is closest to the set's target. The target rises in a straight line from the first track's energy to the playlist's highest energy over the first 70% of the set, then eases back down to where it started. Changing key adds a small penalty (one step on the wheel weighs about the same as 0.01 Energy).
+- Tracks with tempo and key but no `Energy` value fall back to a tempo build: about 1% faster each step for the first 70%, then about 1% slower.
+- If no compatible track is left, it takes the nearest remaining one in tempo and key so nothing is dropped.
 - Rows with no tempo, no key (Spotify's `-1`) or no mode go at the end, in CSV order. A CSV with none of these columns keeps its order.
+
+#### Why each column has its own job
+
+- **Key and tempo make the transitions smooth.** They describe how one track meets the next. Compatible keys sound right played over each other, and tempos within about 6% can be beat-matched without obvious speeding up or slowing down. So they're used as rules every step must pass, not as the shape of the set.
+- **Energy shapes the set.** Spotify's Energy measures how loud, dense and intense a track feels. That is what a crowd notices as a set builds and winds down. Tempo alone misses it: a fast ballad can be low energy, and a slower rage track can be high energy. Building a set by tempo would push the ballad toward the peak and the rage track toward the start.
+- **Tempo is only the fallback for the build.** When a track has no Energy value, its tempo is the next best sign of intensity, so the build leans slightly faster then slower. With Energy available, tempo only keeps transitions blendable.
 
 ### CSV format
 
@@ -100,7 +107,7 @@ These are the columns Exportify writes. Other columns are ignored.
 | `Track Name` | Search fallback when there's no URI |
 | `Artist Name(s)` (or older `Artist Name`) | Search fallback; a match must share an artist. Exportify separates multiple artists with `;` |
 | `Album Name` | Picks between equally good search matches |
-| `Tempo`, `Key`, `Mode` | [Flow order](#flow-order) only |
+| `Key`, `Mode`, `Tempo`, `Energy` | [Flow order](#flow-order) only |
 
 A CSV needs at least a `Track URI` or a `Track Name` column.
 

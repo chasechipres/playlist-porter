@@ -9,6 +9,7 @@ export const ALBUM_COLUMN = "Album Name";
 export const TEMPO_COLUMN = "Tempo";
 export const KEY_COLUMN = "Key";
 export const MODE_COLUMN = "Mode";
+export const ENERGY_COLUMN = "Energy";
 
 export class CsvFormatError extends Error {}
 
@@ -68,8 +69,9 @@ function num(s) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Rows as {row, uri, name, artists, album, tempo, key, mode}; `row` is the
- *  spreadsheet row number (header is row 1). tempo/key/mode are numbers or null. */
+/** Rows as {row, uri, name, artists, album, tempo, key, mode, energy}; `row` is
+ *  the spreadsheet row number (header is row 1). tempo/key/mode/energy are
+ *  numbers or null. */
 export function readRows(text, fileName = "CSV") {
   const [header = [], ...records] = parseCsv(text);
   const col = (name) => header.indexOf(name);
@@ -89,5 +91,6 @@ export function readRows(text, fileName = "CSV") {
     tempo: num(get(rec, col(TEMPO_COLUMN))),
     key: num(get(rec, col(KEY_COLUMN))),
     mode: num(get(rec, col(MODE_COLUMN))),
+    energy: num(get(rec, col(ENERGY_COLUMN))),
   }));
 }
