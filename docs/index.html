@@ -5,8 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>playlist-porter</title>
   <meta name="description" content="Import CSV playlists into Spotify, ordered like a DJ set if you like. Runs entirely in your browser.">
-  <meta name="theme-color" content="#1a7f4b">
+  <meta name="theme-color" content="#121212">
+  <script>
+    // Apply a saved theme before the page paints, so there's no flash.
+    try {
+      const t = localStorage.getItem("playlist-porter:theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/space-grotesk@5.3.0/index.css" integrity="sha384-b3Dtcpab/ltw+oDnVHstCCa9ENEb2hKouCSRAfb8o0ROkWOb2uNWYG6+l7HGrHmG" crossorigin="anonymous">
   <meta property="og:type" content="website">
   <meta property="og:title" content="playlist-porter">
   <meta property="og:description" content="Import CSV playlists into Spotify, ordered like a DJ set. Runs in your browser.">
@@ -24,8 +32,16 @@
       <div class="brand">
         <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M6.5 22.5C11 22.5 13 9 18.5 9S23.5 17.5 25.5 19.5" fill="none" stroke="var(--accent-text)" stroke-width="2.6" stroke-linecap="round"/><circle cx="6.5" cy="22.5" r="2.6" fill="var(--accent-text)"/><circle cx="18.5" cy="9" r="2.6" fill="var(--accent-text)"/><circle cx="25.5" cy="19.5" r="2.6" fill="var(--accent-text)"/></svg>
         <h1>playlist-porter</h1>
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Switch to light theme">
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        </button>
       </div>
       <p class="lede">Import CSV playlists into Spotify, ordered like a DJ set if you like. Your files stay in your browser; importing needs Spotify Premium.</p>
+      <figure class="hero">
+        <div id="hero-curve" class="hero-curve"></div>
+        <figcaption>Flow order on an example set: energy builds, peaks and eases off, each dot coloured by its key.</figcaption>
+      </figure>
     </header>
 
     <nav class="stepper" aria-label="Progress">
@@ -38,7 +54,7 @@
 
     <section id="step-load" class="step" data-step="1" aria-labelledby="s1">
       <h2 id="s1"><button type="button" class="step-head" data-goto="1"><span class="num">1</span> Load <span class="step-line" id="load-line"></span></button></h2>
-      <div class="step-body">
+      <div class="step-body"><div class="step-inner">
         <p>Export your playlists with Exportify, then drop the zip or CSVs here.</p>
         <div id="drop" class="drop">
           <p>Drop files here</p>
@@ -62,11 +78,12 @@
           <p>Any CSV with a <code>Track URI</code> or <code>Track Name</code> column works too. Files are read in your browser and never uploaded. Importing needs <strong>Spotify Premium</strong>.</p>
         </details>
       </div>
+      </div>
     </section>
 
     <section id="step-check" class="step" data-step="2" aria-labelledby="s2">
       <h2 id="s2"><button type="button" class="step-head" data-goto="2"><span class="num">2</span> Check <span class="step-line" id="check-line"></span></button></h2>
-      <div class="step-body">
+      <div class="step-body"><div class="step-inner">
         <p id="summary" class="summary" aria-live="polite"></p>
         <div class="flow-box">
           <label class="check"><input id="flow" type="checkbox"> <span><strong>Flow order</strong>: sequence each playlist like a DJ set</span></label>
@@ -88,11 +105,12 @@
         </details>
         <div class="row"><button type="button" id="to-import">Continue</button></div>
       </div>
+      </div>
     </section>
 
     <section id="step-import" class="step" data-step="3" aria-labelledby="s3">
       <h2 id="s3"><button type="button" class="step-head" data-goto="3"><span class="num">3</span> Import <span class="step-line" id="import-line"></span></button></h2>
-      <div class="step-body">
+      <div class="step-body"><div class="step-inner">
         <label class="check"><input id="public" type="checkbox"> Make new playlists public</label>
         <fieldset class="mode">
           <legend>If a playlist already exists</legend>
@@ -172,6 +190,7 @@
           <summary>Details</summary>
           <ol id="log" class="log" aria-live="polite"></ol>
         </details>
+      </div>
       </div>
     </section>
 

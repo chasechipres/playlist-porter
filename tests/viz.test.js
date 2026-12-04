@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { readRows } from "../docs/js/csv.js";
 import { camelot, flowOrder, keysCompatible } from "../docs/js/flow.js";
-import { energyPoints, keyHue, smoothPath } from "../docs/js/viz.js";
+import { energyPoints, keyHue, pickImage, placeholderCover, smoothPath } from "../docs/js/viz.js";
 
 test("key colours: a hue per wheel number, neighbours 30° apart, A and B share it", () => {
   const hues = Array.from({ length: 12 }, (_, i) => keyHue(`${i + 1}A`).hue);
@@ -63,4 +63,33 @@ test("the bundled example has every audio feature and flows as one arc", () => {
   const peak = energies.indexOf(Math.max(...energies));
   assert.ok(peak > ordered.length / 2 && peak < ordered.length - 1);
   assert.ok(energies[0] < energies[peak] && energies.at(-1) < energies[peak]);
+});
+
+test("cover thumbnail: the smallest image at least 64px wide", () => {
+  const images = [
+    { url: "big", width: 640, height: 640 },
+    { url: "mid", width: 300, height: 300 },
+    { url: "tiny", width: 60, height: 60 },
+  ];
+  assert.equal(pickImage(images), "mid");
+  assert.equal(pickImage(images, 400), "big");
+});
+
+test("cover thumbnail: mosaics without a width count, tiny-only falls back, none is null", () => {
+  assert.equal(pickImage([{ url: "mosaic", width: null, height: null }]), "mosaic");
+  assert.equal(pickImage([{ url: "a", width: 40 }, { url: "b", width: 50 }]), "b");
+  assert.equal(pickImage([]), null);
+  assert.equal(pickImage(null), null);
+  assert.equal(pickImage([{ width: 300 }]), null);
+});
+
+test("generated covers are stable per name, differ between names, and use the first letter", () => {
+  assert.deepEqual(placeholderCover("Road Trip"), placeholderCover("Road Trip"));
+  assert.notDeepEqual(placeholderCover("Road Trip").hues, placeholderCover("Night Drive").hues);
+  const { hues, initial } = placeholderCover("  ëlan vital");
+  assert.equal(initial, "Ë");
+  assert.ok(hues.every((h) => Number.isInteger(h) && h >= 0 && h < 360));
+  assert.equal(hues[1], (hues[0] + 50) % 360);
+  assert.equal(placeholderCover("2am").initial, "2");
+  assert.equal(placeholderCover("!!!").initial, "♪");
 });

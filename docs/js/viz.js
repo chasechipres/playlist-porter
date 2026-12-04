@@ -43,3 +43,27 @@ export function smoothPath(points) {
   }
   return d;
 }
+
+/** The URL of the smallest image at least `min` pixels wide, for a cover
+ *  thumbnail. Images without a width (Spotify's mosaics) count as big
+ *  enough. Null when there are none. */
+export function pickImage(images, min = 64) {
+  const usable = (images ?? []).filter((im) => im?.url);
+  if (!usable.length) return null;
+  const size = (im) => (Number.isFinite(im.width) ? im.width : Infinity);
+  const bigEnough = usable.filter((im) => size(im) >= min).sort((a, b) => size(a) - size(b));
+  return (bigEnough[0] ?? usable.sort((a, b) => size(b) - size(a))[0]).url;
+}
+
+/** A generated cover for a playlist without one: two hues from the name, so
+ *  the same name always gets the same tile, and its first letter or digit. */
+export function placeholderCover(name) {
+  let h = 2166136261; // FNV-1a
+  for (const ch of String(name ?? "")) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const a = h % 360;
+  const initial = String(name ?? "").match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? "♪";
+  return { hues: [a, (a + 50) % 360], initial };
+}
