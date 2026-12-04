@@ -22,7 +22,7 @@ import { camelot, flowOrder } from "./flow.js";
 import { applyPlan, planCsv, reportCsv } from "./importer.js";
 import { defaultName, matchPlaylist } from "./names.js";
 import { SpotifyClient } from "./spotify.js";
-import { energyPoints, keyHue, smoothPath } from "./viz.js";
+import { energyPoints, keyHue, pickImage, placeholderCover, smoothPath } from "./viz.js";
 
 const PKCE_KEY = "playlist-porter:pkce"; // sign-in in this tab (fallback)
 const POPUP_KEY = "playlist-porter:popup-state"; // sign-in running in a popup
@@ -143,6 +143,8 @@ function render() {
   for (const sec of document.querySelectorAll(".step")) {
     const n = Number(sec.dataset.step);
     sec.dataset.state = n === step ? "open" : n <= reached ? "closed" : "locked";
+    // A closed body is still in the page while it slides shut: keep focus out.
+    sec.querySelector(".step-body").inert = n !== step;
   }
   for (const b of document.querySelectorAll("[data-goto]")) {
     const n = Number(b.dataset.goto);
@@ -171,6 +173,7 @@ function render() {
   $("audio-warning").hidden = !warning;
   for (const f of list) {
     renderTarget(f, signedIn);
+    renderCover(f);
     f.nameInput.disabled = running;
     f.startLabel.textContent = nameOf(f) || f.file.name;
     f.start.disabled = running || !f.start.value; // "" when the file has no tempo/key data
@@ -264,7 +267,9 @@ async function selectFiles(list, { sample = false } = {}) {
     f.details = Object.assign(document.createElement("details"), { className: "preview" });
     f.details.append(document.createElement("summary"), Object.assign(document.createElement("div"), { className: "chart" }), document.createElement("ol"));
     f.details.addEventListener("toggle", () => renderPreview(f));
-    li.append(f.nameInput, meta, f.target, f.details);
+    f.cover = Object.assign(document.createElement("span"), { className: "cover", hidden: true });
+    f.cover.append(Object.assign(document.createElement("span"), { className: "initial" }));
+    li.append(f.cover, f.nameInput, meta, f.target, f.details);
     ul.append(li);
 
     // Flow settings stay together: each file's start track sits under the toggle.
@@ -319,10 +324,13 @@ function renderPreview(f) {
   const rows = orderedRows(f);
   if (f.previewBuilt) return;
   f.previewBuilt = true;
+  // Where each track was in the list, so it can glide to its new place (FLIP).
+  const before = new Map([...ol.children].map((li) => [li.dataset.row, listTop(ol, li)]));
   chart.replaceChildren(...(flowOn() ? [energyChart(rows)].filter(Boolean) : []));
   ol.replaceChildren(
     ...rows.map((r) => {
       const li = document.createElement("li");
+      li.dataset.row = r.row;
       const hue = flowOn() && r.tempo > 0 ? keyHue(camelot(r.key, r.mode)) : null;
       if (hue) li.append(swatch(hue, "span"));
       li.append(Object.assign(document.createElement("span"), { textContent: r.name || r.uri || "(no name)" }));
@@ -337,6 +345,32 @@ function renderPreview(f) {
       return li;
     })
   );
+  if (before.size && !reducedMotion()) glide(ol, before);
+}
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** An item's position within its list, unaffected by page scroll or by the
+ *  chart above the list appearing. */
+const listTop = (ol, li) => li.getBoundingClientRect().top - ol.getBoundingClientRect().top + ol.scrollTop;
+
+/** Animate list items from their old positions to their new ones. Only items
+ *  near the visible part of the list move; the rest just appear. */
+function glide(ol, before) {
+  const view = { top: ol.scrollTop - 200, bottom: ol.scrollTop + ol.clientHeight + 200 };
+  for (const li of ol.children) {
+    const from = before.get(li.dataset.row);
+    if (from === undefined) continue;
+    const to = listTop(ol, li);
+    const dy = from - to;
+    if (!dy || to > view.bottom || to < view.top) continue;
+    // A track coming from far off-screen fades in rather than flying across.
+    const far = Math.abs(dy) > ol.clientHeight;
+    li.animate(
+      [{ transform: `translateY(${dy}px)`, opacity: far ? 0 : 1 }, { transform: "none", opacity: 1 }],
+      { duration: 520, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" }
+    );
+  }
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -354,43 +388,116 @@ function swatch({ hue, minor }, tag) {
   return el;
 }
 
-/** The set's energy as a small curve, one dot per track coloured by key. Only
- *  the flow-ordered tracks (with tempo and key) are drawn. Null if no Energy. */
-function energyChart(rows) {
+let chartIds = 0;
+
+/** The set's energy as a curve: the line shades from key colour to key colour,
+ *  and each track is a dot in its key's colour. It draws itself in. Only the
+ *  flow-ordered tracks (with tempo and key) are drawn. Null if no Energy. */
+function energyChart(rows, { width = 600, height = 96, pad = 10, maxR = 6 } = {}) {
   const flowed = rows.filter((r) => camelot(r.key, r.mode) && r.tempo > 0);
   const values = flowed.map((r) => (r.energy >= 0 && r.energy <= 1 ? r.energy : null));
   const known = values.filter((v) => v !== null);
   if (!known.length) return null;
-  const W = 600;
-  const H = 96;
   // Fit the range the set uses, so its shape shows even if every track is loud.
   const min = Math.max(0, Math.min(...known) - 0.05);
   const max = Math.min(1, Math.max(...known) + 0.05);
-  const points = energyPoints(values, { width: W, height: H, pad: 10, min, max });
+  const points = energyPoints(values, { width, height, pad, min, max });
   const line = smoothPath(points);
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "energy", role: "img" });
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, class: "energy draw", role: "img" });
   svg.setAttribute(
     "aria-label",
     `Energy across ${plural(flowed.length, "track")}: from ${known[0].toFixed(2)} up to ${Math.max(...known).toFixed(2)}, ending at ${known.at(-1).toFixed(2)}`
   );
   const first = points[0];
   const last = points.at(-1);
+  const id = `energy-grad-${++chartIds}`;
+  const grad = svgEl("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: first.x, x2: last.x === first.x ? first.x + 1 : last.x, y1: 0, y2: 0 });
+  for (const p of points) {
+    const stop = swatch(keyHue(camelot(flowed[p.i].key, flowed[p.i].mode)), "stop");
+    stop.setAttribute("offset", last.x === first.x ? 0 : (p.x - first.x) / (last.x - first.x));
+    grad.append(stop);
+  }
+  const defs = svgEl("defs");
+  defs.append(grad);
   svg.append(
-    svgEl("path", { d: `${line} L${last.x} ${H} L${first.x} ${H} Z`, class: "area" }),
-    svgEl("path", { d: line, class: "line" })
+    defs,
+    svgEl("path", { d: `${line} L${last.x} ${height} L${first.x} ${height} Z`, class: "area" }),
+    svgEl("path", { d: line, class: "line", stroke: `url(#${id})`, pathLength: 1 })
   );
-  const r = Math.max(2.5, Math.min(6, 300 / flowed.length));
+  const r = Math.max(2.5, Math.min(maxR, (width / 2) / flowed.length));
   for (const p of points) {
     const row = flowed[p.i];
     const code = camelot(row.key, row.mode);
     const dot = swatch(keyHue(code), "circle");
     for (const [k, v] of Object.entries({ cx: p.x, cy: p.y, r })) dot.setAttribute(k, v);
+    dot.style.setProperty("--d", (p.i / Math.max(1, flowed.length - 1)).toFixed(3));
     const title = svgEl("title");
     title.textContent = `${row.name || row.uri} · ${code} · ${Math.round(row.tempo)} BPM · energy ${row.energy.toFixed(2)}`;
     dot.append(title);
     svg.append(dot);
   }
   return svg;
+}
+
+/** The hero: the example playlist's energy curve, large, in flow order. */
+async function drawHero() {
+  try {
+    const resp = await fetch("sample/Sunset_Drive.csv");
+    if (!resp.ok) return;
+    const rows = flowOrder(readRows(await resp.text(), "Sunset_Drive.csv"), null).rows;
+    const chart = energyChart(rows, { width: 700, height: 150, pad: 14, maxR: 7.5 });
+    if (chart) $("hero-curve").replaceChildren(chart);
+  } catch {
+    // The hero is decoration: the page works without it.
+  }
+}
+
+// ---------- Theme ----------
+
+const THEME_KEY = "playlist-porter:theme";
+const systemLight = window.matchMedia("(prefers-color-scheme: light)");
+const currentTheme = () => document.documentElement.dataset.theme ?? (systemLight.matches ? "light" : "dark");
+
+function renderTheme() {
+  const theme = currentTheme();
+  const other = theme === "dark" ? "light" : "dark";
+  $("theme-toggle").setAttribute("aria-label", `Switch to ${other} theme`);
+  $("theme-toggle").title = `Switch to ${other} theme`;
+  document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#121212" : "#fbfbf9";
+}
+
+/** Switch theme and remember it; until then the page follows the system. */
+function toggleTheme() {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  local.setItem(THEME_KEY, next);
+  renderTheme();
+}
+
+/** Once signed in, the cover of the playlist a file updates, or a generated
+ *  tile for a new one (or until a choice is made between several). */
+function renderCover(f) {
+  const show = !!owned && !isSample && !!nameOf(f);
+  f.cover.hidden = !show;
+  if (!show) return;
+  const playlist = f.choice?.playlist;
+  const url = playlist ? pickImage(playlist.images) : null;
+  const name = playlist?.name ?? nameOf(f);
+  const key = `${url}|${name}`;
+  if (f.coverKey === key) return;
+  f.coverKey = key;
+  // The tile sits underneath, so a cover that fails to load still shows something.
+  const { hues, initial } = placeholderCover(name);
+  f.cover.style.setProperty("--ph-a", hues[0]);
+  f.cover.style.setProperty("--ph-b", hues[1]);
+  f.cover.firstChild.textContent = initial;
+  f.cover.title = !playlist ? `New playlist “${name}”` : url ? `Cover of “${name}”` : `“${name}” has no cover yet`;
+  f.cover.querySelector("img")?.remove();
+  if (url) {
+    const img = Object.assign(document.createElement("img"), { src: url, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+    img.addEventListener("error", () => img.remove());
+    f.cover.append(img);
+  }
 }
 
 /** Fetch the user's own playlists once, so each file can show what it updates. */
@@ -845,4 +952,11 @@ window.addEventListener("beforeunload", (e) => {
   if (running) e.preventDefault();
 });
 
-if (!(await handleRedirect())) render();
+$("theme-toggle").addEventListener("click", toggleTheme);
+systemLight.addEventListener("change", renderTheme);
+
+if (!(await handleRedirect())) {
+  renderTheme();
+  render();
+  drawHero();
+}

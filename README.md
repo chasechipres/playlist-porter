@@ -47,6 +47,14 @@ These columns let you re-sort a library by mood, not just by artist. For example
 - Skips `spotify:local:` files, unrecognised URIs and rows with no search match, and offers a downloadable report listing them.
 - Plain HTML, CSS and JavaScript. No build step, no dependencies, no tracking.
 
+## Look and feel
+
+- **Dark by default, with a light theme.** The page uses a near-black, charcoal and green palette. Until you pick a theme, it follows your system: dark, or light if your system prefers light. The sun/moon button in the corner switches theme and remembers your choice in this browser. playlist-porter is unofficial: it doesn't use Spotify's logo or layout.
+- **Type**: headings use [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk), body text your system's font. The font is loaded from [jsDelivr](https://www.jsdelivr.com/) ([Fontsource](https://fontsource.org/) package, pinned to one version with a subresource-integrity hash). It's the only file the page loads from another site, and if it can't load, headings fall back to the system font.
+- **The hero** at the top is the bundled example playlist's energy curve in flow order: the line shades from key colour to key colour, with one dot per track. It draws itself in when the page opens.
+- **Motion**: steps slide open and closed, energy curves draw themselves in, and when you switch Flow order on or off with a preview open, tracks glide to their new places. If your system asks for reduced motion (`prefers-reduced-motion`, for example Windows' "Animation effects" turned off), all of this is switched off and changes happen instantly.
+- **Cover art**: once you're signed in, each file in **Check** shows the cover of the playlist it will update, loaded from Spotify. A new playlist, or one with no cover yet, gets a generated tile instead: two colours and a letter from its name, the same every time for the same name.
+
 ## Why bring your own app?
 
 playlist-porter has no shared, built-in Spotify app. Everyone signs in through a free developer app of their own. That's because of two Spotify rules:
@@ -92,7 +100,7 @@ The page has three steps, **Load**, **Check** and **Import**, with a slim progre
 
 1. Open https://chasechipres.github.io/playlist-porter/. To look around first, click **See an example**.
 2. **Load**: export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet. The page moves on to **Check**.
-3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count. Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
+3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count (and, once you're signed in, the cover of the playlist it will update). Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
 4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with the energy curve, key colours, and each track's Camelot key and BPM. Click **Continue**.
 5. **Import**: tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
 6. Click **Import**. The first time, the page asks you to set up your app (see above). Then it opens Spotify's sign-in in a small window, so the files you loaded stay on the page. Once signed in, each file shows which of your playlists it will update.
@@ -204,7 +212,7 @@ docs/
   js/flow.js       Camelot keys and flow ordering
   js/names.js      default names from file names, matching to existing playlists
   js/importer.js   rows -> plan (create, or update keeping or replacing) -> write; batching, parts, report
-  js/viz.js        key colours and the energy curve for the preview
+  js/viz.js        key colours, the energy curve, cover thumbnails and generated tiles
   js/app.js        page wiring: steps, preview, sign-in, review, results
 tests/             node:test suites with a fake fetch; they never call Spotify
 ```
