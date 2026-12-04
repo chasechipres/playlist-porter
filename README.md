@@ -4,7 +4,7 @@ Import playlists from CSV files into Spotify, with no limit on how many playlist
 
 **Use it here: https://chasechipres.github.io/playlist-porter/**
 
-It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
+It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates or updates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
 
 Not affiliated with or endorsed by Spotify.
 
@@ -22,9 +22,10 @@ These columns let you re-sort a library by mood, not just by artist. For example
 ## Features
 
 - One CSV becomes one playlist, named after the file. Pick several files, or a whole folder.
-- Playlists are **private** by default, with a checkbox to make them public.
+- **Updates instead of duplicating**: if you already own a playlist with the same name, its tracks are replaced with the CSV's. Re-import a fresh export and new songs slot into the playlist you already have. A new playlist is created only when no name matches.
+- New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
-- Keeps the CSV's row order.
+- Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)).
 - Adds tracks in batches of 100 and retries on rate limits (`429` + `Retry-After`).
 - Splits playlists over Spotify's 10,000-track cap into `Name (Part 1 of N)`, `Name (Part 2 of N)`, ….
 - Skips `spotify:local:` files, unrecognised URIs and rows with no search match, and offers a downloadable report listing them.
@@ -61,11 +62,33 @@ You need a Spotify Premium account. This takes about two minutes and only has to
 
 1. Open https://chasechipres.github.io/playlist-porter/.
 2. Paste your Client ID and click **Sign in with Spotify**. Approve the request, and Spotify sends you back to the page.
-3. Choose CSV files or a folder. The page lists each playlist it will create and how many rows it has.
-4. Tick **Make playlists public** if you want that, then click **Import**.
-5. Keep the tab open until it finishes. Each created playlist gets an **Open** link. If any rows were skipped, a **Download skipped-rows report** link appears.
+3. Choose CSV files or a folder. The page lists each playlist it will import and how many rows it has.
+4. Tick **Make new playlists public** if you want that. Tick **Flow order** to sequence tracks like a DJ set, and pick a starting track for each playlist.
+5. Click **Import** and keep the tab open until it finishes. Each created or updated playlist gets an **Open** link. If any rows were skipped, a **Download skipped-rows report** link appears.
 
-The page asks only for the `playlist-modify-private` and `playlist-modify-public` permissions. Your Client ID and sign-in token are kept in this browser's local storage. **Sign out** deletes the token.
+The page asks for the `playlist-modify-private` and `playlist-modify-public` permissions, plus `playlist-read-private` so it can find playlists you already have. If you signed in before that permission was added, the page asks you to sign in again. Your Client ID and sign-in token are kept in this browser's local storage. **Sign out** deletes the token.
+
+### Updating existing playlists
+
+Before importing, the page lists the playlists in your library and keeps the ones you own (not ones you follow or collaborate on). For each CSV:
+
+- If one of yours has exactly the same name (case-sensitive), its tracks are **replaced**: the first 100 with `PUT /playlists/{id}/items`, the rest appended in batches of 100. Its name, description, cover and public/private setting are left as they are.
+- If several of yours share that name, the first one in your library is updated.
+- If none matches, a new playlist is created.
+- If a CSV has no importable tracks, an existing playlist with its name is left untouched.
+
+Split playlists are matched part by part, so `Name (Part 2 of 3)` updates the playlist with that exact name.
+
+### Flow order
+
+Tick **Flow order** to reorder each CSV like a DJ set before it's imported. It uses only Exportify's `Tempo`, `Key` and `Mode` columns:
+
+- Each track's key and mode become a [Camelot](https://mixedinkey.com/camelot-wheel/) code: minor keys are `A`, major keys are `B` (C major is `8B`, A minor is `8A`).
+- A next key is compatible if it has the same code, is one number away with the same letter (`8A` → `7A` or `9A`; `12` wraps to `1`), or is the other letter at the same number (`8A` ↔ `8B`).
+- The next track's tempo must be within about 6% of the current one. Half and double time count, so 70 BPM can follow 140 BPM.
+- The set starts with the track you pick, then repeatedly takes the closest compatible track. For the first 70% of the set it leans about 1% faster each step (a gentle build), then about 1% slower (the cool-down). "Closest" is mostly about tempo, with a small penalty for changing key (one step on the wheel weighs about the same as 1% BPM).
+- If no compatible track is left, it takes the nearest remaining one so nothing is dropped.
+- Rows with no tempo, no key (Spotify's `-1`) or no mode go at the end, in CSV order. A CSV with none of these columns keeps its order.
 
 ### CSV format
 
@@ -77,6 +100,7 @@ These are the columns Exportify writes. Other columns are ignored.
 | `Track Name` | Search fallback when there's no URI |
 | `Artist Name(s)` (or older `Artist Name`) | Search fallback; a match must share an artist. Exportify separates multiple artists with `;` |
 | `Album Name` | Picks between equally good search matches |
+| `Tempo`, `Key`, `Mode` | [Flow order](#flow-order) only |
 
 A CSV needs at least a `Track URI` or a `Track Name` column.
 
@@ -99,7 +123,7 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **Rate limits**: on a `429` the page waits for the `Retry-After` time and retries, up to 8 times per request. If Spotify asks for a wait longer than 10 minutes, it stops with an error instead of hanging.
 - **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result shares an artist with the CSV, which avoids wrong matches but can miss some songs. Missed rows appear in the report.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
-- **Failures part-way through**: playlists already created stay on your account. Re-running creates new playlists rather than updating old ones.
+- **Failures part-way through**: playlists already created or updated stay as they are. An update that stops mid-way can leave a playlist with only some of its tracks; re-running the import replaces them again, without creating duplicates.
 
 ## Development
 
@@ -113,7 +137,8 @@ docs/
   js/csv.js        CSV parsing
   js/auth.js       PKCE sign-in and token refresh
   js/spotify.js    API calls, retry, search matching
-  js/importer.js   rows -> playlists, batching, parts, report
+  js/flow.js       Camelot keys and flow ordering
+  js/importer.js   rows -> playlists (create or replace), batching, parts, report
   js/app.js        page wiring
 tests/             node:test suites with a fake fetch; they never call Spotify
 ```

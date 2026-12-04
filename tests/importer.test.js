@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseCsv } from "../docs/js/csv.js";
-import { importCsv, playlistName, reportCsv, splitParts } from "../docs/js/importer.js";
+import { importCsv, playlistName, playlistsByName, reportCsv, splitParts } from "../docs/js/importer.js";
 import { FakeClient, csv, uri } from "./helpers.js";
 
 test("keeps CSV order and mixes in search results", async () => {
@@ -92,6 +92,106 @@ test("exactly the cap is a single playlist", () => {
 test("playlist name is the file name without .csv", () => {
   assert.equal(playlistName("Road Trip.CSV"), "Road Trip");
   assert.equal(playlistName("a.b.csv"), "a.b");
+});
+
+/** A FakeClient that already owns playlists, plus the `existing` map for them. */
+function withExisting(entries) {
+  const client = new FakeClient();
+  const owned = entries.map(([name, items], i) => {
+    const id = `old${i}`;
+    client.playlists[id] = { name, public: false, items: [...items] };
+    return { id, name, external_urls: { spotify: `https://open.spotify.com/playlist/${id}` } };
+  });
+  return { client, existing: playlistsByName(owned) };
+}
+
+test("replaces the tracks of an owned playlist with the same name", async () => {
+  const { client, existing } = withExisting([["Road Trip", [uri(90), uri(91)]]]);
+  const text = csv([[uri(1), "A", "X", "", ""], [uri(2), "B", "X", "", ""]]);
+  const { created, updated } = await importCsv("Road Trip.csv", text, client, { existing });
+  assert.deepEqual(created, []);
+  assert.deepEqual(updated.map((u) => [u.name, u.id, u.count]), [["Road Trip", "old0", 2]]);
+  assert.deepEqual(client.playlists.old0.items, [uri(1), uri(2)]);
+  assert.deepEqual(Object.keys(client.playlists), ["old0"]); // nothing new created
+});
+
+test("replace sends the first 100 with PUT and appends the rest", async () => {
+  const { client, existing } = withExisting([["big", [uri(999)]]]);
+  const text = csv(Array.from({ length: 250 }, (_, i) => [uri(i), `T${i}`, "A", "", ""]));
+  await importCsv("big.csv", text, client, { existing });
+  assert.deepEqual(client.addCalls, ["replace 100", 100, 50]);
+  assert.deepEqual(client.playlists.old0.items, Array.from({ length: 250 }, (_, i) => uri(i)));
+});
+
+test("creates a new playlist when no name matches, and remembers it", async () => {
+  const { client, existing } = withExisting([["Other", [uri(9)]]]);
+  const text = csv([[uri(1), "A", "X", "", ""]]);
+  const first = await importCsv("New.csv", text, client, { existing });
+  assert.deepEqual(first.created.map((c) => c.name), ["New"]);
+  assert.deepEqual(client.playlists.old0.items, [uri(9)]); // untouched
+  const second = await importCsv("New.csv", csv([[uri(2), "B", "X", "", ""]]), client, { existing });
+  assert.deepEqual([second.created.length, second.updated.length], [0, 1]);
+  assert.deepEqual(client.playlists[first.created[0].id].items, [uri(2)]);
+});
+
+test("names match exactly, and the first of duplicate names wins", () => {
+  const byName = playlistsByName([
+    { id: "a", name: "Mix" },
+    { id: "b", name: "Mix" },
+    { id: "c", name: "mix" },
+  ]);
+  assert.equal(byName.get("Mix").id, "a");
+  assert.equal(byName.get("mix").id, "c");
+});
+
+test("each part of a split playlist is matched by its own name", async () => {
+  const { client, existing } = withExisting([["Huge (Part 2 of 2)", [uri(99_999)]]]);
+  const text = csv(Array.from({ length: 10_001 }, (_, i) => [uri(i), `T${i}`, "A", "", ""]));
+  const { created, updated } = await importCsv("Huge.csv", text, client, { existing });
+  assert.deepEqual(created.map((c) => c.name), ["Huge (Part 1 of 2)"]);
+  assert.deepEqual(updated.map((u) => u.name), ["Huge (Part 2 of 2)"]);
+  assert.deepEqual(client.playlists.old0.items, [uri(10_000)]);
+});
+
+test("an existing playlist is left alone when nothing is importable", async () => {
+  const { client, existing } = withExisting([["e", [uri(5)]]]);
+  const { updated } = await importCsv("e.csv", csv([["spotify:local:a:b:c:1", "L", "", "", ""]]), client, { existing });
+  assert.deepEqual(updated, []);
+  assert.deepEqual(client.playlists.old0.items, [uri(5)]);
+});
+
+const FLOW_HEADER = ["Track URI", "Track Name", "Artist Name(s)", "Tempo", "Key", "Mode"];
+
+test("flow order reorders before import; off by default", async () => {
+  const text = csv(
+    [
+      [uri(1), "far", "X", "90", "0", "1"],
+      [uri(2), "start", "X", "120", "9", "0"],
+      [uri(3), "no data", "X", "", "", ""],
+      [uri(4), "next", "X", "121", "0", "1"],
+    ],
+    FLOW_HEADER
+  );
+  const plain = new FakeClient();
+  await importCsv("f.csv", text, plain);
+  assert.deepEqual(plain.playlists.pl0.items, [uri(1), uri(2), uri(3), uri(4)]);
+
+  const flowed = new FakeClient();
+  const logs = [];
+  await importCsv("f.csv", text, flowed, { flowStart: 3, log: (t) => logs.push(t) });
+  assert.deepEqual(flowed.playlists.pl0.items, [uri(2), uri(4), uri(1), uri(3)]);
+  assert.match(logs[0], /1 row\(s\) without tempo or key/);
+});
+
+test("flow order without Tempo/Key columns keeps CSV order and says so", async () => {
+  const client = new FakeClient();
+  const logs = [];
+  await importCsv("p.csv", csv([[uri(1), "A", "X", "", ""], [uri(2), "B", "X", "", ""]]), client, {
+    flowStart: null,
+    log: (t) => logs.push(t),
+  });
+  assert.deepEqual(client.playlists.pl0.items, [uri(1), uri(2)]);
+  assert.match(logs[0], /kept CSV order/);
 });
 
 test("report CSV round-trips, quoting commas", async () => {

@@ -1,6 +1,7 @@
 // Turn CSV rows into Spotify playlists.
 
 import { firstArtist, readRows } from "./csv.js";
+import { flowOrder } from "./flow.js";
 
 export const BATCH_SIZE = 100; // max items per add request
 export const PLAYLIST_CAP = 10_000; // Spotify's max items per playlist
@@ -44,25 +45,66 @@ export function playlistName(fileName) {
   return fileName.replace(/\.csv$/i, "");
 }
 
-/** Import one CSV's text as one playlist (or several parts). */
-export async function importCsv(fileName, text, client, { isPublic = false, log = () => {} } = {}) {
-  const rows = readRows(text, fileName);
-  const { uris, skipped } = await resolve(rows, client, fileName);
-  if (!uris.length) {
-    log(`${fileName}: no importable tracks; no playlist created.`);
-    return { created: [], skipped };
+/** Map of name -> playlist; with duplicate names, the first in the list wins. */
+export function playlistsByName(playlists) {
+  const byName = new Map();
+  for (const p of playlists) if (!byName.has(p.name)) byName.set(p.name, p);
+  return byName;
+}
+
+/** Import one CSV's text as one playlist (or several parts).
+ *
+ *  `existing` maps names to playlists the user owns: a part whose name is there
+ *  has its tracks replaced; otherwise a new playlist is created and added to the
+ *  map. `flowStart` (a spreadsheet row number, or null for the first usable row)
+ *  turns on flow order; leave it undefined to keep CSV order. */
+export async function importCsv(
+  fileName,
+  text,
+  client,
+  { isPublic = false, log = () => {}, existing = new Map(), flowStart } = {}
+) {
+  let rows = readRows(text, fileName);
+  if (flowStart !== undefined) {
+    const flow = flowOrder(rows, flowStart);
+    rows = flow.rows;
+    if (!flow.ordered) log(`${fileName}: no Tempo/Key/Mode data; kept CSV order.`);
+    else if (flow.missing) log(`${fileName}: flow order applied; ${flow.missing} row(s) without tempo or key put at the end.`);
   }
+  const { uris, skipped } = await resolve(rows, client, fileName);
   const created = [];
+  const updated = [];
+  if (!uris.length) {
+    log(`${fileName}: no importable tracks; no playlist created or changed.`);
+    return { created, updated, skipped };
+  }
   for (const [name, part] of splitParts(playlistName(fileName), uris)) {
-    const playlist = await client.createPlaylist(name, isPublic);
-    for (let i = 0; i < part.length; i += BATCH_SIZE) {
+    let playlist = existing.get(name);
+    const replacing = !!playlist;
+    let start = 0;
+    if (replacing) {
+      // PUT replaces everything with the first batch; the rest are appended.
+      await client.replaceItems(playlist.id, part.slice(0, BATCH_SIZE));
+      start = BATCH_SIZE;
+    } else {
+      playlist = await client.createPlaylist(name, isPublic);
+      existing.set(name, playlist);
+    }
+    for (let i = start; i < part.length; i += BATCH_SIZE) {
       await client.addItems(playlist.id, part.slice(i, i + BATCH_SIZE));
     }
     const url = playlist.external_urls?.spotify ?? "";
-    created.push({ name, id: playlist.id, url, count: part.length });
-    log(`Created '${name}' with ${part.length} track${part.length === 1 ? "" : "s"}`, url);
+    const entry = { name, id: playlist.id, url, count: part.length };
+    const tracks = `${part.length} track${part.length === 1 ? "" : "s"}`;
+    if (replacing) {
+      updated.push(entry);
+      log(`Updated '${name}': now ${tracks}`, url);
+    } else {
+      created.push(entry);
+      log(`Created '${name}' with ${tracks}`, url);
+    }
   }
-  return { created, skipped };
+  return { created, updated, skipped };
 }
 
 export const REPORT_FIELDS = ["file", "row", "track_name", "artists", "uri", "reason"];

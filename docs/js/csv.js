@@ -5,6 +5,10 @@ export const NAME_COLUMN = "Track Name";
 // Current Exportify writes "Artist Name(s)"; older exports used "Artist Name".
 export const ARTIST_COLUMNS = ["Artist Name(s)", "Artist Name"];
 export const ALBUM_COLUMN = "Album Name";
+// Audio-feature columns Exportify writes, used only by flow order.
+export const TEMPO_COLUMN = "Tempo";
+export const KEY_COLUMN = "Key";
+export const MODE_COLUMN = "Mode";
 
 export class CsvFormatError extends Error {}
 
@@ -58,8 +62,14 @@ export function firstArtist(artists) {
   return artists.split(sep)[0].trim();
 }
 
-/** Rows as {row, uri, name, artists, album}; `row` is the spreadsheet row number
- *  (header is row 1). */
+/** A number from a CSV field, or null when blank or not a number. */
+function num(s) {
+  const n = s === "" ? NaN : Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Rows as {row, uri, name, artists, album, tempo, key, mode}; `row` is the
+ *  spreadsheet row number (header is row 1). tempo/key/mode are numbers or null. */
 export function readRows(text, fileName = "CSV") {
   const [header = [], ...records] = parseCsv(text);
   const col = (name) => header.indexOf(name);
@@ -76,5 +86,8 @@ export function readRows(text, fileName = "CSV") {
     name: get(rec, col(NAME_COLUMN)),
     artists: get(rec, artistCol),
     album: get(rec, col(ALBUM_COLUMN)),
+    tempo: num(get(rec, col(TEMPO_COLUMN))),
+    key: num(get(rec, col(KEY_COLUMN))),
+    mode: num(get(rec, col(MODE_COLUMN))),
   }));
 }

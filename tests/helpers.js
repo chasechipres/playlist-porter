@@ -59,6 +59,11 @@ export class FakeClient {
     this.addCalls.push(uris.length);
     this.playlists[id].items.push(...uris);
   }
+  async replaceItems(id, uris) {
+    if (uris.length > 100) throw new Error("batch too big");
+    this.addCalls.push(`replace ${uris.length}`);
+    this.playlists[id].items = [...uris];
+  }
   async searchTrack({ name, firstArtist }) {
     this.searches.push([name, firstArtist]);
     return this.searchResults[name] ?? null;

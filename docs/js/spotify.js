@@ -82,6 +82,25 @@ export class SpotifyClient {
     await this.request("POST", `/playlists/${playlistId}/items`, { body: { uris } });
   }
 
+  /** Replace every item in a playlist with these (at most 100) URIs. */
+  async replaceItems(playlistId, uris) {
+    if (uris.length > 100) throw new RangeError("Spotify accepts at most 100 items per request");
+    await this.request("PUT", `/playlists/${playlistId}/items`, { body: { uris } });
+  }
+
+  /** Every playlist in the user's library that the user owns, in library order. */
+  async ownedPlaylists() {
+    const me = await this.request("GET", "/me");
+    const owned = [];
+    for (let offset = 0; ; ) {
+      const page = await this.request("GET", "/me/playlists", { params: { limit: 50, offset } });
+      const items = page?.items ?? [];
+      owned.push(...items.filter((p) => p?.id && p.owner?.id === me.id));
+      if (!page?.next || !items.length) return owned;
+      offset += items.length;
+    }
+  }
+
   /** Best-effort match by name and artist. Returns a track URI, or null. */
   async searchTrack({ name, artists, firstArtist, album }) {
     const clean = (s) => s.replace(/"/g, "");
