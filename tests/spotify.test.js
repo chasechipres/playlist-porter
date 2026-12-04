@@ -29,6 +29,29 @@ test("add items uses POST /playlists/{id}/items", async () => {
   assert.deepEqual(JSON.parse(fetch.calls[0].body), { uris: [uri(1), uri(2)] });
 });
 
+test("replace items uses PUT /playlists/{id}/items and caps at 100", async () => {
+  const { client, fetch } = make([[200, { snapshot_id: "s" }]]);
+  await client.replaceItems("p1", [uri(1)]);
+  assert.equal(fetch.calls[0].method, "PUT");
+  assert.equal(fetch.calls[0].url, "https://api.spotify.com/v1/playlists/p1/items");
+  assert.deepEqual(JSON.parse(fetch.calls[0].body), { uris: [uri(1)] });
+  await assert.rejects(client.replaceItems("p1", Array.from({ length: 101 }, (_, i) => uri(i))), RangeError);
+});
+
+test("owned playlists pages through /me/playlists and keeps only the user's own", async () => {
+  const pl = (id, owner) => ({ id, name: id, owner: { id: owner } });
+  const { client, fetch } = make([
+    [200, { id: "me" }],
+    [200, { items: [pl("a", "me"), pl("b", "someone"), null], next: "https://api.spotify.com/v1/me/playlists?offset=3" }],
+    [200, { items: [pl("c", "me")], next: null }],
+  ]);
+  assert.deepEqual((await client.ownedPlaylists()).map((p) => p.id), ["a", "c"]);
+  assert.equal(fetch.calls[0].url, "https://api.spotify.com/v1/me");
+  const pages = fetch.calls.slice(1).map((c) => new URL(c.url));
+  assert.deepEqual(pages.map((u) => u.pathname), ["/v1/me/playlists", "/v1/me/playlists"]);
+  assert.deepEqual(pages.map((u) => [u.searchParams.get("limit"), u.searchParams.get("offset")]), [["50", "0"], ["50", "3"]]);
+});
+
 test("add items rejects more than 100", async () => {
   const { client } = make([]);
   await assert.rejects(client.addItems("p1", Array.from({ length: 101 }, (_, i) => uri(i))), RangeError);

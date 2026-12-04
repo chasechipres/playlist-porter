@@ -1,8 +1,9 @@
 // Page wiring: sign-in, file selection, import, report download.
 
 import { Auth, authorizeUrl, challengeFor, makeState, makeVerifier } from "./auth.js";
-import { readRows } from "./csv.js";
-import { importCsv, playlistName, reportCsv } from "./importer.js";
+import { firstArtist, readRows } from "./csv.js";
+import { camelot } from "./flow.js";
+import { importCsv, playlistName, playlistsByName, reportCsv } from "./importer.js";
 import { SpotifyClient } from "./spotify.js";
 
 const CLIENT_ID_KEY = "playlist-porter:client-id";
@@ -53,7 +54,12 @@ function log(text, { url, error } = {}) {
 function render() {
   const a = auth();
   const signedIn = !!a && a.isSignedIn();
-  $("auth-status").textContent = signedIn ? "Signed in" : "Not signed in";
+  const needsNewScope = !signedIn && !!a && a.hasToken();
+  $("auth-status").textContent = signedIn
+    ? "Signed in"
+    : needsNewScope
+      ? "Sign in again to let the page find your existing playlists"
+      : "Not signed in";
   $("auth-status").classList.toggle("ok", signedIn);
   $("sign-in").hidden = signedIn;
   $("sign-out").hidden = !signedIn;
@@ -62,6 +68,32 @@ function render() {
   const usable = files.filter((f) => !f.error);
   $("import").disabled = running || !signedIn || !usable.length;
   $("import").textContent = usable.length > 1 ? `Import ${usable.length} playlists` : "Import";
+  const flow = $("flow").checked;
+  $("flow").disabled = running;
+  $("flow-help").hidden = !flow;
+  for (const f of files) {
+    if (!f.start) continue;
+    f.start.hidden = !flow;
+    f.start.disabled = running || !f.start.value; // "" when the file has no tempo/key data
+  }
+}
+
+/** Start-track picker for flow order, listing rows that have tempo and key. */
+function startPicker(f) {
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", `Starting track for ${playlistName(f.file.name)}`);
+  for (const r of f.rows) {
+    const code = camelot(r.key, r.mode);
+    if (!code || !(r.tempo > 0)) continue;
+    const artist = firstArtist(r.artists);
+    const option = new Option(
+      `Start with: ${r.name || r.uri}${artist ? ` – ${artist}` : ""} (${code}, ${Math.round(r.tempo)} BPM)`,
+      String(r.row)
+    );
+    select.append(option);
+  }
+  if (!select.options.length) select.append(new Option("No Tempo/Key/Mode data: CSV order will be kept", ""));
+  return select;
 }
 
 async function signIn() {
@@ -118,6 +150,10 @@ async function selectFiles(list) {
     meta.textContent = f.error ? "not a playlist CSV" : `${f.rows.length.toLocaleString()} rows`;
     if (f.error) meta.title = f.error;
     li.append(name, meta);
+    if (!f.error) {
+      f.start = startPicker(f);
+      li.append(f.start);
+    }
     ul.append(li);
   }
   render();
@@ -135,22 +171,29 @@ async function runImport() {
     onWait: (s) => log(`Spotify rate limit hit; waiting ${s}s and retrying…`),
   });
   const isPublic = $("public").checked;
+  const flow = $("flow").checked;
   const skipped = [];
   let createdCount = 0;
+  let updatedCount = 0;
   try {
+    $("progress").textContent = "Looking up your existing playlists…";
+    const existing = playlistsByName(await client.ownedPlaylists());
     for (const [i, f] of usable.entries()) {
       $("progress").textContent = `Importing ${i + 1} of ${usable.length}: ${f.file.name}`;
       const result = await importCsv(f.file.name, await f.file.text(), client, {
         isPublic,
+        existing,
+        flowStart: flow ? Number(f.start?.value) || null : undefined,
         log: (text, url) => log(text, { url }),
       });
       createdCount += result.created.length;
+      updatedCount += result.updated.length;
       skipped.push(...result.skipped);
     }
-    $("progress").textContent = `Done: ${createdCount} playlist${createdCount === 1 ? "" : "s"} created.`;
+    $("progress").textContent = `Done: ${createdCount} created, ${updatedCount} updated.`;
   } catch (e) {
     log(e.message, { error: true });
-    $("progress").textContent = "Stopped because of an error. Playlists already created stay on your account.";
+    $("progress").textContent = "Stopped because of an error. Playlists already created or updated stay as they are.";
   } finally {
     // Offer the report even after an error, so earlier skips aren't lost.
     if (skipped.length) {
@@ -189,6 +232,7 @@ $("sign-out").addEventListener("click", () => {
 $("files").addEventListener("change", (e) => selectFiles(e.target.files));
 $("folder").addEventListener("change", (e) => selectFiles(e.target.files));
 $("import").addEventListener("click", runImport);
+$("flow").addEventListener("change", render);
 window.addEventListener("beforeunload", (e) => {
   if (running) e.preventDefault();
 });

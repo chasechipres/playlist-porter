@@ -4,7 +4,7 @@
 
 export const AUTHORIZE_URL = "https://accounts.spotify.com/authorize";
 export const TOKEN_URL = "https://accounts.spotify.com/api/token";
-export const SCOPES = "playlist-modify-private playlist-modify-public";
+export const SCOPES = "playlist-modify-private playlist-modify-public playlist-read-private";
 const TOKEN_KEY = "playlist-porter:token";
 
 export class AuthError extends Error {}
@@ -59,9 +59,18 @@ export class Auth {
     }
   }
 
-  isSignedIn() {
+  /** A token for this Client ID exists (it may still lack a newer scope). */
+  hasToken() {
     const t = this.load();
     return !!t && t.client_id === this.clientId && !!t.refresh_token;
+  }
+
+  /** Signed in with every scope in SCOPES. Tokens from before a scope was added
+   *  don't count, so the user signs in again and grants it. */
+  isSignedIn() {
+    if (!this.hasToken()) return false;
+    const granted = (this.load().scope ?? "").split(" ");
+    return SCOPES.split(" ").every((s) => granted.includes(s));
   }
 
   signOut() {
@@ -93,6 +102,8 @@ export class Auth {
       access_token: data.access_token,
       // Spotify may omit refresh_token on refresh; keep the old one then.
       refresh_token: data.refresh_token || previous?.refresh_token,
+      // Spotify returns the granted scopes; if it ever omits them, assume ours.
+      scope: data.scope ?? previous?.scope ?? SCOPES,
       expires_at: this._now() + Number(data.expires_in ?? 3600),
     };
     this.storage.setItem(TOKEN_KEY, JSON.stringify(token));

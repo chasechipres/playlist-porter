@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Auth, AuthError, authorizeUrl, challengeFor, makeVerifier } from "../docs/js/auth.js";
+import { Auth, AuthError, SCOPES, authorizeUrl, challengeFor, makeVerifier } from "../docs/js/auth.js";
 import { fakeFetch, memoryStorage } from "./helpers.js";
 
 test("PKCE challenge is unpadded base64url SHA-256", async () => {
@@ -15,7 +15,7 @@ test("verifier length and charset fit PKCE", () => {
   assert.match(v, /^[A-Za-z0-9\-._~]+$/);
 });
 
-test("authorize URL has PKCE params, both playlist scopes, no secret", () => {
+test("authorize URL has PKCE params, the playlist scopes, no secret", () => {
   const q = new URL(authorizeUrl("cid", "https://x.github.io/playlist-porter/", "ch", "st")).searchParams;
   assert.equal(q.get("client_id"), "cid");
   assert.equal(q.get("response_type"), "code");
@@ -23,7 +23,11 @@ test("authorize URL has PKCE params, both playlist scopes, no secret", () => {
   assert.equal(q.get("code_challenge_method"), "S256");
   assert.equal(q.get("code_challenge"), "ch");
   assert.equal(q.get("state"), "st");
-  assert.deepEqual(q.get("scope").split(" ").sort(), ["playlist-modify-private", "playlist-modify-public"]);
+  assert.deepEqual(q.get("scope").split(" ").sort(), [
+    "playlist-modify-private",
+    "playlist-modify-public",
+    "playlist-read-private",
+  ]);
   assert.ok(![...q.keys()].some((k) => k.includes("secret")));
 });
 
@@ -37,14 +41,25 @@ function make(responses, nowSeconds = 1000) {
 const saved = (auth) => auth.load();
 
 test("exchangeCode posts the verifier (no secret) and stores the token", async () => {
-  const { auth, fetch } = make([[200, { access_token: "a", refresh_token: "r", expires_in: 3600 }]]);
+  const { auth, fetch } = make([[200, { access_token: "a", refresh_token: "r", expires_in: 3600, scope: SCOPES }]]);
   await auth.exchangeCode("code123", "verif");
   const form = new URLSearchParams(fetch.calls[0].body);
   assert.equal(form.get("grant_type"), "authorization_code");
   assert.equal(form.get("code_verifier"), "verif");
   assert.equal(form.get("client_id"), "cid");
   assert.equal(form.has("client_secret"), false);
-  assert.deepEqual(saved(auth), { client_id: "cid", access_token: "a", refresh_token: "r", expires_at: 4600 });
+  assert.deepEqual(saved(auth), { client_id: "cid", access_token: "a", refresh_token: "r", scope: SCOPES, expires_at: 4600 });
+  assert.equal(auth.isSignedIn(), true);
+});
+
+test("a token missing playlist-read-private needs a fresh sign-in", async () => {
+  const { auth, storage } = make([]);
+  // Saved before the scope was added: no `scope` field at all.
+  storage.setItem("playlist-porter:token", JSON.stringify({ client_id: "cid", access_token: "a", refresh_token: "r", expires_at: 9e9 }));
+  assert.deepEqual([auth.hasToken(), auth.isSignedIn()], [true, false]);
+  auth._store({ access_token: "a", refresh_token: "r", scope: "playlist-modify-private playlist-modify-public" });
+  assert.deepEqual([auth.hasToken(), auth.isSignedIn()], [true, false]);
+  auth._store({ access_token: "a", refresh_token: "r", scope: SCOPES });
   assert.equal(auth.isSignedIn(), true);
 });
 
