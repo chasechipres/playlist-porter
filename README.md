@@ -49,7 +49,7 @@ These columns let you re-sort a library by mood, not just by artist. For example
 
 ## Look and feel
 
-- **Dark by default, with a light theme.** The page uses a near-black, charcoal and green palette. Until you pick a theme, it follows your system: dark, or light if your system prefers light. The sun/moon button in the corner switches theme and remembers your choice in this browser. playlist-porter is unofficial: it doesn't use Spotify's logo or layout.
+- **Dark by default, with a light theme.** The page uses a near-black, charcoal and green palette. A first visit is always dark, whatever your system's setting. The sun/moon button in the corner switches theme and remembers your choice in this browser. playlist-porter is unofficial: it doesn't use Spotify's logo or layout.
 - **Type**: headings use [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk), body text your system's font. The font is loaded from [jsDelivr](https://www.jsdelivr.com/) ([Fontsource](https://fontsource.org/) package, pinned to one version with a subresource-integrity hash). It's the only file the page loads from another site, and if it can't load, headings fall back to the system font.
 - **The hero** at the top is the bundled example playlist's energy curve in flow order: the line shades from key colour to key colour, with one dot per track. It draws itself in when the page opens.
 - **Motion**: steps slide open and closed, energy curves draw themselves in, and when you switch Flow order on or off with a preview open, tracks glide to their new places. If your system asks for reduced motion (`prefers-reduced-motion`, for example Windows' "Animation effects" turned off), all of this is switched off and changes happen instantly.

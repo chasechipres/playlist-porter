@@ -455,8 +455,8 @@ async function drawHero() {
 // ---------- Theme ----------
 
 const THEME_KEY = "playlist-porter:theme";
-const systemLight = window.matchMedia("(prefers-color-scheme: light)");
-const currentTheme = () => document.documentElement.dataset.theme ?? (systemLight.matches ? "light" : "dark");
+// Dark on a first visit, whatever the system prefers; light only once chosen.
+const currentTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
 function renderTheme() {
   const theme = currentTheme();
@@ -466,7 +466,7 @@ function renderTheme() {
   document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#121212" : "#fbfbf9";
 }
 
-/** Switch theme and remember it; until then the page follows the system. */
+/** Switch theme and remember the choice in this browser. */
 function toggleTheme() {
   const next = currentTheme() === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
@@ -953,7 +953,6 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 $("theme-toggle").addEventListener("click", toggleTheme);
-systemLight.addEventListener("change", renderTheme);
 
 if (!(await handleRedirect())) {
   renderTheme();

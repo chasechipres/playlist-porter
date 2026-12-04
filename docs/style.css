@@ -1,5 +1,5 @@
-/* Dark is the base theme. Light applies when chosen with the toggle, or when
-   the system prefers light and nothing has been chosen yet. */
+/* Dark is the default on every first visit, whatever the system setting.
+   Light applies only when chosen with the toggle (remembered). */
 :root {
   --bg: #121212;
   --surface: #1a1a1a;
@@ -41,24 +41,6 @@
   --key-l: 42%;
   color-scheme: light;
 }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    --bg: #fbfbf9;
-    --surface: #f1f1ee;
-    --raised: #ffffff;
-    --text: #121212;
-    --muted: #5e5e5a;
-    --border: #e2e2dd;
-    --accent: #12803e;
-    --accent-soft: rgba(18, 128, 62, 0.09);
-    --accent-text: #ffffff;
-    --error: #b42318;
-    --ok: #12803e;
-    --key-s: 64%;
-    --key-l: 42%;
-    color-scheme: light;
-  }
-}
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -94,10 +76,6 @@ h1 { font-size: var(--fs-title); font-weight: 700; line-height: 1.1; margin: 0; 
 /* Show the theme you'd switch to. */
 :root .icon-btn .moon, :root[data-theme="light"] .icon-btn .sun { display: none; }
 :root .icon-btn .sun, :root[data-theme="light"] .icon-btn .moon { display: block; }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .icon-btn .sun { display: none; }
-  :root:not([data-theme]) .icon-btn .moon { display: block; }
-}
 
 .hero { margin: 28px 0 0; }
 .hero-curve { min-height: 120px; }
