@@ -107,3 +107,10 @@ test("a few tracks without BPM or key: says they go at the end", () => {
   const s = summarize([rowsOf(withFeatures(9)), rowsOf(blankFeatures(1))]);
   assert.equal(audioFeaturesWarning(s, true), "1 track without BPM or key will go at the end of their playlists.");
 });
+
+test("CSVs from a zip take the zip's date, the export time for safe updates", async () => {
+  const when = Date.UTC(2026, 10, 1);
+  const zip = new File([await makeZip([["A.csv", withFeatures(1)]])], "spotify_playlists.zip", { lastModified: when });
+  const { csvs } = await collectCsvs([zip]);
+  assert.equal(csvs[0].lastModified, when);
+});

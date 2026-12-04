@@ -1,4 +1,8 @@
-// Page wiring: sign-in, file selection, import, report download.
+// Page wiring. The order of events:
+//   1. load files (no account needed) and check them: names, flow order, preview
+//   2. Import: set up the Spotify app and sign in only now, if needed
+//   3. plan (read-only) and show a review
+//   4. write to Spotify only after the user confirms, then show the results
 
 import {
   Auth,
@@ -14,20 +18,27 @@ import {
 } from "./auth.js";
 import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
-import { camelot } from "./flow.js";
-import { importCsv, reportCsv } from "./importer.js";
-import { defaultName, matchPlaylist, playlistName } from "./names.js";
+import { camelot, flowOrder } from "./flow.js";
+import { applyPlan, planCsv, reportCsv } from "./importer.js";
+import { defaultName, matchPlaylist } from "./names.js";
 import { SpotifyClient } from "./spotify.js";
 
-const PKCE_KEY = "playlist-porter:pkce";
+const PKCE_KEY = "playlist-porter:pkce"; // sign-in in this tab (fallback)
+const POPUP_KEY = "playlist-porter:popup-state"; // sign-in running in a popup
+const AUTH_CHANNEL = "playlist-porter:auth"; // popup -> this page
 
 const $ = (id) => document.getElementById(id);
 const redirectUri = location.origin + location.pathname.replace(/index\.html$/, "");
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
-let files = []; // [{file, rows, error}]
+let files = []; // [{file, rows, error, ...UI}]
 let running = false;
 let owned = null; // the user's own playlists, once fetched
 let loadingOwned = false;
+let setupWanted = false; // Import was clicked before an app was set up
+let pendingAuth = null; // {verifier, state} while sign-in runs in a popup
+let pendingImport = false; // go on to the review once signed in
+let plans = null; // [{f, plan}] shown in the review, until written or changed
 
 function store(storage) {
   // Storage can throw in some privacy modes; fall back to memory.
@@ -49,10 +60,20 @@ function auth() {
   return clientId ? new Auth({ clientId, redirectUri, storage: local }) : null;
 }
 
-/** A plain error in step 1 (sign-in problems), or clear it with "". */
-function authMessage(text) {
+function client(a) {
+  return new SpotifyClient(a, { onWait: (s) => progress(`Spotify asked us to slow down; waiting ${s}s…`) });
+}
+
+/** A plain sign-in or import problem shown in step 3, or clear it with "". */
+function authMessage(text, { offerSameTab = false } = {}) {
   $("auth-message").textContent = text;
-  $("auth-message").hidden = !text;
+  $("auth-box").hidden = !text;
+  $("sign-in-here").hidden = !offerSameTab;
+  if (text) $("import-section").hidden = false;
+}
+
+function progress(text) {
+  $("progress").textContent = text;
 }
 
 function log(text, { url, error } = {}) {
@@ -61,29 +82,36 @@ function log(text, { url, error } = {}) {
   if (error) li.className = "error";
   if (url) {
     li.append(" ");
-    const a = document.createElement("a");
-    a.href = url;
-    a.target = "_blank";
-    a.rel = "noopener";
-    a.textContent = "Open";
+    const a = Object.assign(document.createElement("a"), { href: url, target: "_blank", rel: "noopener", textContent: "Open" });
     li.append(a);
   }
   $("log").append(li);
-  li.scrollIntoView({ block: "nearest" });
+  $("log-box").hidden = false;
 }
+
+const usable = () => files.filter((f) => !f.error);
+const flowOn = () => $("flow").checked;
+const updateMode = () => document.querySelector('input[name="mode"]:checked').value;
+const flowStartOf = (f) => (flowOn() ? Number(f.start.value) || null : undefined);
+const nameOf = (f) => f.nameInput.value.trim();
 
 function render() {
   const a = auth();
   const signedIn = !!a && a.isSignedIn();
   const needsNewScope = !signedIn && !!a && a.hasToken();
-  $("auth-status").textContent = signedIn
-    ? "Signed in"
-    : needsNewScope
-      ? "Sign in again to let the page find your existing playlists"
-      : "Not signed in";
-  $("auth-status").classList.toggle("ok", signedIn);
+
+  // Spotify connection: shown once an app is set up, or when Import needs one.
+  $("connect").hidden = !(a || setupWanted);
   $("setup").hidden = !!a;
   $("connected").hidden = !a;
+  $("auth-status").textContent = pendingAuth
+    ? "Finish signing in in the Spotify window…"
+    : signedIn
+      ? "Signed in to Spotify"
+      : needsNewScope
+        ? "Sign in again to let the page find your existing playlists"
+        : "Not signed in";
+  $("auth-status").classList.toggle("ok", signedIn);
   $("app-id").textContent = a ? `…${a.clientId.slice(-6)}` : "";
   $("sign-in").hidden = signedIn;
   $("sign-out").hidden = !signedIn;
@@ -94,48 +122,268 @@ function render() {
   $("save-client-id").disabled = !isValidClientId(typed);
   $("client-id-error").textContent = CLIENT_ID_HELP;
   $("client-id-error").hidden = !typed || isValidClientId(typed);
-  const usable = files.filter((f) => !f.error);
-  for (const f of usable) {
-    renderTarget(f, signedIn);
-    f.nameInput.disabled = running;
-  }
-  $("import").disabled = running || !signedIn || !usable.length || usable.some((f) => !f.ready);
-  $("import").textContent = usable.length > 1 ? `Import ${usable.length} playlists` : "Import";
-  const flow = $("flow").checked;
-  $("flow").disabled = running;
-  $("flow-help").hidden = !flow;
-  const summary = summarize(usable.map((f) => f.rows));
+
+  // Step 2: the files.
+  const list = usable();
+  $("check").hidden = !files.length;
+  $("import-section").hidden = !files.length && $("auth-box").hidden;
+  const summary = summarize(list.map((f) => f.rows));
   $("summary").textContent = summaryText(summary);
-  $("summary").hidden = !files.length;
-  const warning = audioFeaturesWarning(summary, flow);
+  $("flow").disabled = running;
+  $("flow-settings").hidden = !flowOn();
+  const warning = audioFeaturesWarning(summary, flowOn());
   $("audio-warning").textContent = warning;
   $("audio-warning").hidden = !warning;
-  for (const f of files) {
-    if (!f.start) continue;
-    f.start.hidden = !flow;
+  for (const f of list) {
+    renderTarget(f, signedIn);
+    f.nameInput.disabled = running;
+    f.startLabel.textContent = nameOf(f) || f.file.name;
     f.start.disabled = running || !f.start.value; // "" when the file has no tempo/key data
+    renderPreview(f);
   }
+
+  // Step 3: import.
+  const notReady = list.filter((f) => !f.ready);
+  $("import").disabled = running || !list.length || notReady.length > 0;
+  $("import").textContent = list.length > 1 ? `Import ${list.length} playlists` : "Import";
+  $("import-hint").textContent = notReady.length
+    ? `Give each playlist a name, and choose which playlist to update where several match (${plural(notReady.length, "file")} above).`
+    : !a
+      ? "First you'll set up your Spotify app (one time). Nothing changes in Spotify until you've checked the review."
+      : !signedIn
+        ? "You'll sign in with Spotify first. Nothing changes in Spotify until you've checked the review."
+        : "Nothing changes in Spotify until you've checked the review that comes next.";
+  for (const el of [$("public"), ...document.querySelectorAll('input[name="mode"]')]) el.disabled = running;
+  $("review").hidden = !plans;
+  $("confirm").disabled = running;
+  $("cancel-review").disabled = running;
 }
+
+/** Anything that changes what would be written discards the current review. */
+function changed() {
+  plans = null;
+  render();
+}
+
+// ---------- Step 1 and 2: files ----------
 
 /** Start-track picker for flow order, listing rows that have tempo and key. */
 function startPicker(f) {
   const select = document.createElement("select");
-  select.setAttribute("aria-label", `Starting track for ${playlistName(f.file.name)}`);
+  select.setAttribute("aria-label", `Starting track for ${f.file.name}`);
   for (const r of f.rows) {
     const code = camelot(r.key, r.mode);
     if (!code || !(r.tempo > 0)) continue;
     const artist = firstArtist(r.artists);
-    const option = new Option(
-      `Start with: ${r.name || r.uri}${artist ? ` – ${artist}` : ""} (${code}, ${Math.round(r.tempo)} BPM)`,
-      String(r.row)
-    );
-    select.append(option);
+    select.append(new Option(`${r.name || r.uri}${artist ? ` – ${artist}` : ""} (${code}, ${Math.round(r.tempo)} BPM)`, String(r.row)));
   }
   if (!select.options.length) select.append(new Option("No Tempo/Key/Mode data: CSV order will be kept", ""));
+  select.addEventListener("change", changed);
   return select;
 }
 
-async function signIn() {
+async function selectFiles(list) {
+  if (running) return;
+  const { csvs, errors } = await collectCsvs([...list]);
+  files = await Promise.all(
+    csvs.map(async (file) => {
+      try {
+        return { file, rows: readRows(await file.text(), file.name) };
+      } catch (e) {
+        return { file, error: e.message };
+      }
+    })
+  );
+  const problems = errors.map((e) => `${e.name}: ${e.message}`);
+  if (!files.length && list.length && !errors.length) problems.push("No .csv or .zip files in that selection.");
+  $("load-errors").textContent = problems.join(" ");
+  $("load-errors").hidden = !problems.length;
+
+  plans = null;
+  $("results").hidden = true;
+  const ul = $("file-list");
+  const pickers = $("start-pickers");
+  ul.replaceChildren();
+  pickers.replaceChildren();
+  for (const f of files) {
+    const li = document.createElement("li");
+    const meta = document.createElement("span");
+    meta.className = f.error ? "meta bad" : "meta";
+    meta.textContent = f.error ? "not a playlist CSV" : plural(f.rows.length, "row");
+    if (f.error) {
+      meta.title = f.error;
+      li.append(Object.assign(document.createElement("span"), { textContent: f.file.name }), meta);
+      ul.append(li);
+      continue;
+    }
+    // Editable name for a new playlist; it's also what's matched against the
+    // user's existing playlists.
+    f.nameInput = Object.assign(document.createElement("input"), { type: "text", className: "name-input", value: defaultName(f.file.name) });
+    f.nameInput.setAttribute("aria-label", `Playlist name for ${f.file.name}`);
+    f.nameInput.addEventListener("input", changed);
+    f.target = Object.assign(document.createElement("div"), { className: "target" });
+    f.searchCount = f.rows.filter((r) => !r.uri && r.name).length;
+    f.details = Object.assign(document.createElement("details"), { className: "preview" });
+    f.details.append(document.createElement("summary"), document.createElement("ol"));
+    f.details.addEventListener("toggle", () => renderPreview(f));
+    li.append(f.nameInput, meta, f.target, f.details);
+    ul.append(li);
+
+    // Flow settings stay together: each file's start track sits under the toggle.
+    f.start = startPicker(f);
+    f.startLabel = document.createElement("span");
+    const row = Object.assign(document.createElement("label"), { className: "start-row" });
+    row.append(f.startLabel, f.start);
+    pickers.append(row);
+  }
+  render();
+  loadOwned();
+}
+
+/** Rows in the order they'd be imported: flow order when it's on. Cached,
+ *  because flow ordering a big playlist takes a moment. */
+function orderedRows(f) {
+  const key = flowOn() ? `flow:${f.start.value}` : "csv";
+  if (f.orderKey !== key) {
+    f.orderKey = key;
+    f.ordered = flowOn() ? flowOrder(f.rows, Number(f.start.value) || null).rows : f.rows;
+    f.previewBuilt = false;
+  }
+  return f.ordered;
+}
+
+/** The collapsible track list. Built only while open. */
+function renderPreview(f) {
+  const [summary, ol] = f.details.children;
+  summary.textContent =
+    `Preview ${plural(f.rows.length, "track")}` +
+    (flowOn() ? " in flow order" : "") +
+    (f.searchCount ? ` · ${f.searchCount} to match by name` : "");
+  if (!f.details.open) return;
+  const rows = orderedRows(f);
+  if (f.previewBuilt) return;
+  f.previewBuilt = true;
+  ol.replaceChildren(
+    ...rows.map((r) => {
+      const li = document.createElement("li");
+      li.append(Object.assign(document.createElement("span"), { textContent: r.name || r.uri || "(no name)" }));
+      if (r.artists) li.append(Object.assign(document.createElement("span"), { className: "artist", textContent: ` – ${firstArtist(r.artists)}` }));
+      const tag = (text, cls = "") => li.append(" ", Object.assign(document.createElement("span"), { className: `tag ${cls}`, textContent: text }));
+      const code = camelot(r.key, r.mode);
+      if (flowOn() && code && r.tempo > 0) tag(`${code} · ${Math.round(r.tempo)} BPM`);
+      if (r.uri.startsWith("spotify:local:")) tag("local file: skipped", "bad");
+      else if (!r.uri && r.name) tag("matched by name search", "search");
+      else if (!r.uri) tag("no URI or name: skipped", "bad");
+      return li;
+    })
+  );
+}
+
+/** Fetch the user's own playlists once, so each file can show what it updates. */
+async function loadOwned() {
+  const a = auth();
+  if (owned || loadingOwned || !a?.isSignedIn() || !files.length) return;
+  loadingOwned = true;
+  render();
+  try {
+    owned = await client(a).ownedPlaylists();
+  } catch (e) {
+    authMessage(e.message);
+  } finally {
+    loadingOwned = false;
+    render();
+  }
+}
+
+const trackCount = (p) => {
+  const n = p.items?.total ?? p.tracks?.total;
+  return Number.isFinite(n) ? ` (${plural(n, "track")})` : "";
+};
+
+/** Show which playlist a file will update, and set f.choice / f.ready.
+ *  f.choice is passed to planCsv: {playlist} to update, "new" to create, or
+ *  undefined to match automatically. Before sign-in nothing is shown. */
+function renderTarget(f, signedIn) {
+  const name = nameOf(f);
+  const show = (text, cls = "") => {
+    f.ambiguousSig = null; // the choice list is rebuilt if it comes back
+    f.target.className = `target ${cls}`;
+    f.target.replaceChildren(text);
+  };
+  f.choice = undefined;
+  f.ready = !!name;
+  if (!name) return show("Enter a name for this playlist.", "bad");
+  if (!owned) return show(loadingOwned ? "Looking up your playlists…" : "");
+  const match = matchPlaylist(owned, name);
+  if (match.status === "none") return show("New playlist");
+  if (match.status === "match") {
+    f.choice = { playlist: match.playlist };
+    return show(`Updates your playlist “${match.playlist.name}”${trackCount(match.playlist)}`, "ok");
+  }
+  // Several match and none is exact: ask rather than guess.
+  const sig = match.candidates.map((p) => p.id).join() + "|" + name;
+  if (f.ambiguousSig !== sig) {
+    f.ambiguousSig = sig;
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Which playlist ${f.file.name} updates`);
+    select.append(new Option("Several of your playlists match this name. Choose one…", ""));
+    match.candidates.forEach((p, i) => select.append(new Option(`Update “${p.name}”${trackCount(p)}`, String(i))));
+    select.append(new Option(`Create a new playlist “${name}”`, "new"));
+    select.addEventListener("change", changed);
+    f.ambiguousSelect = select;
+    f.ambiguousCandidates = match.candidates;
+    f.target.replaceChildren(select);
+  }
+  const v = f.ambiguousSelect.value;
+  f.target.className = v ? "target" : "target bad";
+  f.ambiguousSelect.disabled = running;
+  f.ready = !!v;
+  if (v === "new") f.choice = "new";
+  else if (v) f.choice = { playlist: f.ambiguousCandidates[Number(v)] };
+}
+
+// ---------- Step 3: sign in only when importing ----------
+
+function startImport() {
+  if (running) return;
+  const a = auth();
+  pendingImport = true;
+  authMessage("");
+  if (!a) {
+    setupWanted = true;
+    render();
+    $("connect").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (!a.isSignedIn()) return signIn();
+  prepare();
+}
+
+/** Sign in in a popup, so the files loaded in this page stay put. The popup
+ *  must open straight from the click, before any await, or it's blocked. */
+function signIn() {
+  const a = auth();
+  if (!a || running) return;
+  const popup = window.open("", "playlist-porter-sign-in", "popup,width=520,height=720");
+  if (!popup) {
+    authMessage(
+      "Your browser blocked the Spotify sign-in window. Allow pop-ups for this page and try again, or sign in in this tab (you'll need to add your files again afterwards).",
+      { offerSameTab: true }
+    );
+    return;
+  }
+  const verifier = makeVerifier();
+  const state = makeState();
+  pendingAuth = { verifier, state };
+  local.setItem(POPUP_KEY, state);
+  render();
+  challengeFor(verifier).then((challenge) => {
+    popup.location.href = authorizeUrl(a.clientId, redirectUri, challenge, state);
+  });
+}
+
+/** Fallback: sign in by leaving the page. Loaded files are lost. */
+async function signInHere() {
   const a = auth();
   if (!a) return;
   const verifier = makeVerifier();
@@ -144,28 +392,72 @@ async function signIn() {
   location.assign(authorizeUrl(a.clientId, redirectUri, await challengeFor(verifier), state));
 }
 
-async function handleRedirect() {
-  const params = new URLSearchParams(location.search);
-  if (!params.has("code") && !params.has("error")) return;
-  history.replaceState(null, "", redirectUri); // don't leave the code in the address bar
-  const saved = JSON.parse(session.getItem(PKCE_KEY) || "null");
-  session.removeItem(PKCE_KEY);
-  if (params.get("error") === "access_denied") return authMessage("Sign-in was cancelled on Spotify's page. Click Sign in with Spotify to try again.");
-  if (params.has("error")) return authMessage(`Spotify sign-in failed: ${params.get("error")}`);
-  if (!saved || saved.state !== params.get("state")) return authMessage("Sign-in state mismatch. Please sign in again.");
-  if (!isValidClientId(saved.clientId)) return;
-  saveClientId(local, saved.clientId);
+async function finishSignIn(code, verifier) {
   const a = auth();
   try {
-    await a.exchangeCode(params.get("code"), saved.verifier);
-    // Check access straight away, so an allowlist problem shows up now rather
-    // than half-way through an import.
-    await new SpotifyClient(a).request("GET", "/me");
+    await a.exchangeCode(code, verifier);
+    // Check access straight away, so an allowlist problem shows up now.
+    await client(a).request("GET", "/me");
     log("Signed in to Spotify.");
   } catch (e) {
+    pendingImport = false;
     authMessage(e.message);
+    render();
+    return;
   }
+  owned = null;
+  render();
+  if (pendingImport && files.length) await prepare();
+  else loadOwned();
 }
+
+/** Returns true when this page is the sign-in popup and should do nothing else. */
+async function handleRedirect() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("code") && !params.has("error")) return false;
+  history.replaceState(null, "", redirectUri); // don't leave the code in the address bar
+  const state = params.get("state");
+
+  // This is the popup: hand the result to the page that started sign-in.
+  if (state && state === local.getItem(POPUP_KEY)) {
+    local.removeItem(POPUP_KEY);
+    const channel = new BroadcastChannel(AUTH_CHANNEL);
+    channel.postMessage({ state, code: params.get("code"), error: params.get("error") });
+    channel.close();
+    const done = params.has("code") ? "Signed in." : "Sign-in didn't finish.";
+    document.querySelector("main").replaceChildren(
+      Object.assign(document.createElement("p"), { className: "lede", textContent: `${done} You can close this window and go back to playlist-porter.` })
+    );
+    window.close();
+    return true;
+  }
+
+  // Sign-in in this tab (the fallback).
+  const saved = JSON.parse(session.getItem(PKCE_KEY) || "null");
+  session.removeItem(PKCE_KEY);
+  if (params.get("error") === "access_denied") return authMessage("Sign-in was cancelled on Spotify's page."), false;
+  if (params.has("error")) return authMessage(`Spotify sign-in failed: ${params.get("error")}`), false;
+  if (!saved || saved.state !== state) return authMessage("Sign-in state mismatch. Please sign in again."), false;
+  if (!isValidClientId(saved.clientId)) return false;
+  saveClientId(local, saved.clientId);
+  await finishSignIn(params.get("code"), saved.verifier);
+  if (!files.length) authMessage("Signed in. Add your files again to continue.");
+  return false;
+}
+
+const authChannel = new BroadcastChannel(AUTH_CHANNEL);
+authChannel.onmessage = ({ data }) => {
+  if (!pendingAuth || data?.state !== pendingAuth.state) return;
+  const { verifier } = pendingAuth;
+  pendingAuth = null;
+  render();
+  if (data.error) {
+    pendingImport = false;
+    authMessage(data.error === "access_denied" ? "Sign-in was cancelled on Spotify's page." : `Spotify sign-in failed: ${data.error}`);
+    return;
+  }
+  finishSignIn(data.code, verifier);
+};
 
 function useTypedClientId() {
   const typed = $("client-id").value.trim();
@@ -181,6 +473,8 @@ function changeApp() {
   const previous = loadClientId(local);
   forgetApp(local);
   owned = null;
+  plans = null;
+  setupWanted = true;
   $("client-id").value = previous; // ready to correct, or replace
   authMessage("");
   render();
@@ -188,179 +482,197 @@ function changeApp() {
   $("client-id").select();
 }
 
-async function selectFiles(list) {
-  if (running) return;
-  const { csvs, errors } = await collectCsvs([...list]);
-  for (const e of errors) log(`${e.name}: ${e.message}`, { error: true });
-  files = await Promise.all(
-    csvs.map(async (file) => {
-      try {
-        return { file, rows: readRows(await file.text(), file.name) };
-      } catch (e) {
-        return { file, error: e.message };
-      }
-    })
-  );
-  const ul = $("file-list");
-  ul.replaceChildren();
-  if (!files.length && list.length && !errors.length) log("No .csv or .zip files in that selection.", { error: true });
-  for (const f of files) {
-    const li = document.createElement("li");
-    const meta = document.createElement("span");
-    meta.className = f.error ? "meta bad" : "meta";
-    meta.textContent = f.error ? "not a playlist CSV" : `${f.rows.length.toLocaleString()} rows`;
-    if (f.error) {
-      const name = document.createElement("span");
-      name.textContent = f.file.name;
-      meta.title = f.error;
-      li.append(name, meta);
-    } else {
-      // Editable name for a new playlist; it's also what's matched against
-      // the user's existing playlists.
-      f.nameInput = document.createElement("input");
-      f.nameInput.type = "text";
-      f.nameInput.className = "name-input";
-      f.nameInput.value = defaultName(f.file.name);
-      f.nameInput.setAttribute("aria-label", `Playlist name for ${f.file.name}`);
-      f.nameInput.addEventListener("input", render);
-      f.target = document.createElement("div");
-      f.target.className = "target";
-      f.start = startPicker(f);
-      li.append(f.nameInput, meta, f.target, f.start);
-    }
-    ul.append(li);
-  }
-  render();
-  loadOwned();
-}
+// ---------- Step 3: review, then write ----------
 
-/** Fetch the user's own playlists once, so each file can show what it updates. */
-async function loadOwned() {
+/** Read-only: search, match and work out every playlist's new contents. */
+async function prepare() {
   const a = auth();
-  if (owned || loadingOwned || !a?.isSignedIn() || !files.length) return;
-  loadingOwned = true;
+  const list = usable();
+  if (!a?.isSignedIn() || !list.length || running) return;
+  pendingImport = false;
+  running = true;
+  plans = null;
+  $("results").hidden = true;
+  authMessage("");
   render();
   try {
-    owned = await new SpotifyClient(a).ownedPlaylists();
+    const api = client(a);
+    if (!owned) {
+      progress("Looking up your playlists…");
+      owned = await api.ownedPlaylists();
+    }
+    render(); // now each file shows what it updates; some may need a choice
+    if (list.some((f) => !f.ready)) {
+      progress("Choose which playlist to update where several match, then click Import again.");
+      return;
+    }
+    const out = [];
+    for (const [i, f] of list.entries()) {
+      progress(`Checking ${i + 1} of ${list.length}: ${nameOf(f)}…`);
+      const plan = await planCsv(f.file.name, await f.file.text(), api, {
+        name: nameOf(f),
+        owned,
+        choice: f.choice,
+        flowStart: flowStartOf(f),
+        mode: updateMode(),
+        fileTime: f.file.lastModified,
+      });
+      out.push({ f, plan });
+    }
+    plans = out;
+    progress("");
+    renderReview();
   } catch (e) {
+    progress("");
     authMessage(e.message);
   } finally {
-    loadingOwned = false;
+    running = false;
     render();
+    if (plans) $("review").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }
 
-const trackCount = (p) => {
-  const n = p.items?.total ?? p.tracks?.total;
-  return Number.isFinite(n) ? ` (${n.toLocaleString()} track${n === 1 ? "" : "s"})` : "";
-};
-
-/** Show which playlist a file will update, and set f.choice / f.ready.
- *  f.choice is passed to importCsv: {playlist} to update, "new" to create, or
- *  undefined to match automatically at import time. */
-function renderTarget(f, signedIn) {
-  const name = f.nameInput.value.trim();
-  const show = (text, cls = "") => {
-    f.ambiguousSig = null; // the choice list is rebuilt if it comes back
-    f.target.className = `target ${cls}`;
-    f.target.replaceChildren(text);
+function renderReview() {
+  const ul = $("review-list");
+  ul.replaceChildren();
+  const searched = [];
+  let removed = 0;
+  let writes = 0;
+  const item = (main, ...details) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("span"), { className: "what", textContent: main }));
+    for (const [text, cls] of details.filter(([text]) => text)) {
+      li.append(" · ", Object.assign(document.createElement("span"), { className: `detail ${cls ?? ""}`, textContent: text }));
+    }
+    ul.append(li);
   };
-  f.choice = undefined;
-  f.ready = !!name;
-  if (!name) return show("Enter a name for this playlist.", "bad");
-  if (!owned) {
-    return show(
-      loadingOwned ? "Looking up your playlists…" : signedIn ? "" : "Sign in to see whether this updates one of your playlists."
-    );
+  for (const { f, plan } of plans) {
+    searched.push(...plan.searched.map((s) => ({ ...s, playlist: nameOf(f) })));
+    const skipped = plan.skipped.length ? [`${plural(plan.skipped.length, "row")} can't be imported`, "muted"] : [];
+    if (!plan.parts.length) item(`${f.file.name}: nothing to import`, skipped);
+    for (const p of plan.parts) {
+      if (p.action === "ambiguous") {
+        item(`Skip “${p.name}”: several of your playlists match`, ["rename one in Spotify to import this part", "muted"]);
+        continue;
+      }
+      writes++;
+      if (p.action === "create") {
+        item(`New playlist “${p.name}”: ${plural(p.uris.length, "track")}`, skipped);
+        continue;
+      }
+      removed += p.removed;
+      const localNote = p.removedLocal ? ` (${p.removedLocal} local file${p.removedLocal === 1 ? "" : "s"}, which Spotify's API can't add back)` : "";
+      item(
+        `Update “${p.name}”: ${plural(p.uris.length, "track")}`,
+        [`${p.added} new from the CSV`],
+        [p.kept.length ? `${p.kept.length} kept: added in Spotify after the export` : "", "ok"],
+        [p.removed ? `${p.removed} removed${localNote}` : "", "bad"],
+        skipped
+      );
+    }
   }
-  const match = matchPlaylist(owned, name);
-  if (match.status === "none") return show("Will create a new playlist.");
-  if (match.status === "match") {
-    f.choice = { playlist: match.playlist };
-    return show(`Will update your playlist “${match.playlist.name}”${trackCount(match.playlist)}.`, "ok");
+
+  // Name-search matches: the tracks most worth a look.
+  const box = $("review-searches");
+  box.replaceChildren();
+  box.hidden = !searched.length;
+  if (searched.length) {
+    const misses = searched.filter((s) => !s.match).length;
+    const details = Object.assign(document.createElement("details"), { open: true, className: "searches" });
+    const summary = document.createElement("summary");
+    const one = searched.length === 1;
+    summary.textContent =
+      `${plural(searched.length, "track")} had no Spotify link, so ${one ? "it was" : "they were"} matched by name: ` +
+      `check ${one ? "it" : "these"}${misses ? ` (${misses} not found)` : ""}`;
+    const ol = document.createElement("ol");
+    for (const s of searched) {
+      const li = document.createElement("li");
+      const from = `“${s.row.name}”${s.row.artists ? ` – ${firstArtist(s.row.artists)}` : ""}`;
+      const to = s.match ? `“${s.match.name}” – ${s.match.artists}` : "not found, skipped";
+      li.append(`${from} → `, Object.assign(document.createElement("span"), { className: s.match ? "" : "bad", textContent: to }));
+      if (plans.length > 1) li.append(Object.assign(document.createElement("span"), { className: "detail muted", textContent: ` (${s.playlist})` }));
+      ol.append(li);
+    }
+    details.append(summary, ol);
+    box.append(details);
   }
-  // Several match and none is exact: ask rather than guess.
-  const sig = match.candidates.map((p) => p.id).join() + "|" + name;
-  if (f.ambiguousSig !== sig) {
-    f.ambiguousSig = sig;
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `Which playlist ${f.file.name} updates`);
-    select.append(new Option("Several of your playlists match this name. Choose one…", ""));
-    match.candidates.forEach((p, i) => select.append(new Option(`Update “${p.name}”${trackCount(p)}`, String(i))));
-    select.append(new Option(`Create a new playlist “${name}”`, "new"));
-    select.addEventListener("change", render);
-    f.ambiguousSelect = select;
-    f.ambiguousCandidates = match.candidates;
-    f.target.className = "target bad";
-    f.target.replaceChildren(select);
-  }
-  const v = f.ambiguousSelect.value;
-  f.target.className = v ? "target" : "target bad";
-  f.ambiguousSelect.disabled = running;
-  f.ready = !!v;
-  if (v === "new") f.choice = "new";
-  else if (v) f.choice = { playlist: f.ambiguousCandidates[Number(v)] };
+
+  // Confirmation for anything that removes songs from an existing playlist.
+  $("review-removal").hidden = !removed;
+  const [is, was] = removed === 1 ? ["it's", "was"] : ["they're", "were"];
+  $("review-removal").textContent =
+    updateMode() === "replace"
+      ? `${plural(removed, "song")} will be removed from your existing playlists, because you chose to replace their tracks with exactly the CSV's.`
+      : `${plural(removed, "song")} will be removed from your existing playlists: ${is} not in the CSV, and ${was} added before the export (or ${removed === 1 ? "is a local file" : "are local files"}).`;
+  $("confirm").textContent = removed ? `Write to Spotify and remove ${plural(removed, "song")}` : "Write to Spotify";
+  $("confirm").hidden = !writes;
 }
 
-async function runImport() {
+async function writePlans() {
+  if (!plans || running) return;
   const a = auth();
-  const usable = files.filter((f) => !f.error);
-  if (!a || !usable.length) return;
+  const todo = plans;
   running = true;
   render();
   $("log").replaceChildren();
-  $("report").hidden = true;
-  const client = new SpotifyClient(a, {
-    onWait: (s) => log(`Spotify rate limit hit; waiting ${s}s and retrying…`),
-  });
-  const isPublic = $("public").checked;
-  const flow = $("flow").checked;
-  const skipped = [];
-  let createdCount = 0;
-  let updatedCount = 0;
-  let ambiguousCount = 0;
+  const api = client(a);
+  const result = { created: [], updated: [], ambiguous: [], skipped: [] };
+  let error = null;
   try {
-    if (!owned) {
-      $("progress").textContent = "Looking up your existing playlists…";
-      owned = await client.ownedPlaylists();
+    for (const [i, { plan }] of todo.entries()) {
+      progress(`Writing ${i + 1} of ${todo.length}…`);
+      const r = await applyPlan(plan, api, { isPublic: $("public").checked, owned, log: (text, url) => log(text, { url }) });
+      for (const k of Object.keys(result)) result[k].push(...r[k]);
     }
-    for (const [i, f] of usable.entries()) {
-      $("progress").textContent = `Importing ${i + 1} of ${usable.length}: ${f.file.name}`;
-      const result = await importCsv(f.file.name, await f.file.text(), client, {
-        isPublic,
-        name: f.nameInput.value.trim(),
-        owned, // playlists created here are added, so a rerun updates them
-        choice: f.choice,
-        flowStart: flow ? Number(f.start?.value) || null : undefined,
-        log: (text, url) => log(text, { url }),
-      });
-      createdCount += result.created.length;
-      updatedCount += result.updated.length;
-      ambiguousCount += result.ambiguous.length;
-      skipped.push(...result.skipped);
-    }
-    $("progress").textContent =
-      `Done: ${createdCount} created, ${updatedCount} updated` +
-      (ambiguousCount ? `, ${ambiguousCount} skipped because several playlists matched.` : ".");
   } catch (e) {
+    error = e;
     log(e.message, { error: true });
-    $("progress").textContent = "Stopped because of an error. Playlists already created or updated stay as they are.";
   } finally {
-    // Offer the report even after an error, so earlier skips aren't lost.
-    if (skipped.length) {
-      const link = $("report");
-      URL.revokeObjectURL(link.href);
-      link.href = URL.createObjectURL(new Blob([reportCsv(skipped)], { type: "text/csv" }));
-      link.download = "skipped-tracks.csv";
-      link.textContent = `Download skipped-rows report (${skipped.length} row${skipped.length === 1 ? "" : "s"})`;
-      link.hidden = false;
-    } else {
-      log("No rows skipped.");
-    }
+    plans = null;
     running = false;
+    progress("");
+    showResults(result, error);
     render();
   }
 }
+
+function showResults({ created, updated, ambiguous, skipped }, error) {
+  $("results-title").textContent = error ? "Stopped by an error" : "Done";
+  const parts = [`${created.length} created`, `${updated.length} updated`];
+  if (ambiguous.length) parts.push(`${ambiguous.length} skipped because several playlists matched`);
+  $("results-summary").textContent = parts.join(", ") + ".";
+  const ul = $("results-list");
+  ul.replaceChildren();
+  const row = (p, what) => {
+    const li = document.createElement("li");
+    const name = p.url
+      ? Object.assign(document.createElement("a"), { href: p.url, target: "_blank", rel: "noopener", textContent: p.name })
+      : Object.assign(document.createElement("span"), { textContent: p.name });
+    const bits = [what, plural(p.count, "track")];
+    if (p.kept) bits.push(`${p.kept} kept`);
+    if (p.removed) bits.push(`${p.removed} removed`);
+    li.append(name, Object.assign(document.createElement("span"), { className: "meta", textContent: ` ${bits.join(" · ")}` }));
+    ul.append(li);
+  };
+  created.forEach((p) => row(p, "new"));
+  updated.forEach((p) => row(p, "updated"));
+  $("results-error").hidden = !error;
+  $("results-error").textContent = error
+    ? `${error.message} Playlists listed above were already written; the rest weren't changed. Click Import to try again.`
+    : "";
+  const link = $("report");
+  if (skipped.length) {
+    URL.revokeObjectURL(link.href);
+    link.href = URL.createObjectURL(new Blob([reportCsv(skipped)], { type: "text/csv" }));
+    link.download = "skipped-tracks.csv";
+    link.textContent = `Download the skipped-rows report (${plural(skipped.length, "row")} couldn't be imported)`;
+  }
+  link.hidden = !skipped.length;
+  $("results").hidden = false;
+  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---------- Wiring ----------
 
 $("redirect-uri").textContent = redirectUri;
 document.querySelectorAll(".redirect-uri-inline").forEach((el) => (el.textContent = redirectUri));
@@ -378,9 +690,11 @@ $("client-id").addEventListener("keydown", (e) => {
 $("save-client-id").addEventListener("click", useTypedClientId);
 $("change-app").addEventListener("click", changeApp);
 $("sign-in").addEventListener("click", signIn);
+$("sign-in-here").addEventListener("click", signInHere);
 $("sign-out").addEventListener("click", () => {
   auth()?.signOut();
   owned = null;
+  plans = null;
   authMessage("");
   render();
 });
@@ -401,11 +715,14 @@ drop.addEventListener("drop", (e) => {
 // A file dropped beside the zone would otherwise open in the tab and lose the page.
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
-$("import").addEventListener("click", runImport);
-$("flow").addEventListener("change", render);
+$("flow").addEventListener("change", changed);
+$("public").addEventListener("change", changed);
+for (const el of document.querySelectorAll('input[name="mode"]')) el.addEventListener("change", changed);
+$("import").addEventListener("click", startImport);
+$("confirm").addEventListener("click", writePlans);
+$("cancel-review").addEventListener("click", changed);
 window.addEventListener("beforeunload", (e) => {
   if (running) e.preventDefault();
 });
 
-await handleRedirect();
-render();
+if (!(await handleRedirect())) render();

@@ -64,9 +64,21 @@ export class FakeClient {
     this.addCalls.push(`replace ${uris.length}`);
     this.playlists[id].items = [...uris];
   }
+  /** searchResults map a track name to a URI, or to {uri, name, artists}. */
   async searchTrack({ name, firstArtist }) {
     this.searches.push([name, firstArtist]);
-    return this.searchResults[name] ?? null;
+    const hit = this.searchResults[name];
+    if (!hit) return null;
+    return typeof hit === "string" ? { uri: hit, name, artists: firstArtist ?? "" } : hit;
+  }
+  /** Items with dates from `this.addedAt` (uri -> ms); unknown dates are null. */
+  async playlistItems(id) {
+    this.itemReads = (this.itemReads ?? 0) + 1;
+    return this.playlists[id].items.map((uri) => ({
+      uri,
+      addedAt: this.addedAt?.[uri] ?? null,
+      local: uri.startsWith("spotify:local:"),
+    }));
   }
 }
 

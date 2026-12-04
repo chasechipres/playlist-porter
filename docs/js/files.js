@@ -26,7 +26,11 @@ export async function collectCsvs(list) {
         const entries = await unzip(new Uint8Array(await f.arrayBuffer()));
         const inside = entries.filter((e) => isCsv(e.name) && !isJunk(e.name));
         if (!inside.length) errors.push({ name: f.name, message: "no CSV files inside this zip" });
-        for (const e of inside) csvs.push(new File([e.data], baseName(e.name), { type: "text/csv" }));
+        // Entries take the zip's date: it's when the export was downloaded,
+        // which "keep songs added since the export" compares against.
+        for (const e of inside) {
+          csvs.push(new File([e.data], baseName(e.name), { type: "text/csv", lastModified: f.lastModified }));
+        }
       } catch (e) {
         errors.push({ name: f.name, message: e.message });
       }

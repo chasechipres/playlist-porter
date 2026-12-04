@@ -6,6 +6,8 @@ Import playlists from CSV files into Spotify, with no limit on how many playlist
 
 It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates or updates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
 
+You can try it before setting anything up: load your files and preview each playlist's track order without an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
+
 Not affiliated with or endorsed by Spotify.
 
 ## Getting your CSVs: use Exportify
@@ -15,7 +17,7 @@ playlist-porter only imports. To get CSVs of your playlists, use [Exportify](htt
 - **Genres**, from each artist's Spotify profile
 - **Audio features**: Danceability, Energy, Valence (how happy a track sounds), Tempo, Key, Loudness and more
 
-Step 2 of the page walks you through it, with an **Open Exportify** button:
+Step 1 of the page walks you through it, with an **Open Exportify** button:
 
 1. On [exportify.net](https://exportify.net), click **Get Started** and sign in with Spotify. Exportify uses its own Spotify app, so this doesn't need yours.
 2. Click **Export All** to download every playlist as one zip (`spotify_playlists.zip`), or click **Export** next to a playlist to download just that one as a CSV.
@@ -32,7 +34,10 @@ These columns let you re-sort a library by mood, not just by artist. For example
 ## Features
 
 - One CSV becomes one playlist. Its name starts as the file name with underscores as spaces, and you can edit it. Drop Exportify's **Export All** zip, several CSVs, or pick a whole folder.
-- **Updates instead of duplicating**: if you already own a playlist with a matching name (underscores and spaces count as the same), its tracks are replaced with the CSV's, and the page shows which playlist each file will update before you import. Re-import a fresh export and new songs slot into the playlist you already have. A new playlist is created only when no name matches.
+- **Updates instead of duplicating**: if you already own a playlist with a matching name (underscores and spaces count as the same), it's updated rather than duplicated. A new playlist is created only when no name matches.
+- **Safe updates**: by default, songs you added to that playlist in Spotify after the export are kept, after the CSV's tracks. You can choose to replace its tracks with exactly the CSV's instead. See [Updating existing playlists](#updating-existing-playlists).
+- **Preview and review before writing**: open any file's preview to see its track order, with tracks that will be matched by name search marked. Clicking **Import** first shows a review of every playlist to be created or updated, the name-search matches, and any songs that will be removed. Nothing changes in Spotify until you click **Write to Spotify**.
+- **Results screen**: a link to each created or updated playlist, with track counts, and the skipped-rows report.
 - New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
 - Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)).
@@ -54,7 +59,7 @@ No client secret is involved. The page signs in with OAuth Authorization Code + 
 
 ## Set up your Spotify app
 
-On your first visit, the page walks you through these steps before you can sign in. It takes about two minutes and only has to be done once per browser.
+The first time you click **Import**, the page walks you through these steps. You can load and preview files before this. It takes about two minutes and only has to be done once per browser.
 
 **Before you start:** the app's owner needs an active Spotify Premium subscription.
 
@@ -83,10 +88,15 @@ The page checks that the Client ID looks right (32 characters, 0–9 and a–f) 
 ## Use it
 
 1. Open https://chasechipres.github.io/playlist-porter/.
-2. Set up your app the first time (see above), then click **Sign in with Spotify**. Approve the request, and Spotify sends you back to the page.
-3. Export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. It shows a summary and lists each file with an editable playlist name, its row count, and which of your playlists it will update (or that it will create a new one).
-4. Tick **Make new playlists public** if you want that. Tick **Flow order** to sequence tracks like a DJ set, and pick a starting track for each playlist.
-5. Click **Import** and keep the tab open until it finishes. Each created or updated playlist gets an **Open** link. If any rows were skipped, a **Download skipped-rows report** link appears.
+2. Export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet.
+3. Check your playlists. The page shows a summary and lists each file with an editable playlist name and its row count. Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
+4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with each track's Camelot key and BPM.
+5. In step 3, tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
+6. Click **Import**. The first time, the page asks you to set up your app (see above). Then it opens Spotify's sign-in in a small window, so the files you loaded stay on the page. Once signed in, each file shows which of your playlists it will update.
+7. Check the review. It lists each playlist to be created or updated with how many tracks are new, kept and removed, and every name-search match (`"Song" – Artist → "Song (Remastered)" – Artist`, or **not found**). If any songs will be removed, the button says so: **Write to Spotify and remove 3 songs**. Click **Back** to change something instead.
+8. Click **Write to Spotify** and keep the tab open until it finishes. The results show a link to each created or updated playlist, how many tracks it has, and how many songs were kept or removed. If any rows were skipped, a **Download the skipped-rows report** link appears. Step-by-step messages are under **Details**.
+
+If your browser blocks the sign-in window, allow pop-ups for the page, or click **Sign in in this tab instead**. That leaves the page, so you'll need to add your files again afterwards.
 
 The page asks for the `playlist-modify-private` and `playlist-modify-public` permissions, plus `playlist-read-private` so it can find playlists you already have. If you signed in before that permission was added, the page asks you to sign in again. Your Client ID and sign-in token are kept in this browser's local storage. **Sign out** deletes the token. **Change app** deletes both.
 
@@ -97,12 +107,23 @@ When you're signed in and load files, the page lists the playlists in your libra
 Each file has an editable **name**. It starts as the file name with underscores turned into spaces (`Road_Trip.csv` → `Road Trip`), and it's matched against your playlists like this:
 
 - **Underscores and spaces count as the same**, so `Road_Trip.csv` matches your playlist "Road Trip", and a playlist really named `lofi_beats` still matches `lofi_beats.csv`. The characters Exportify drops from file names (`/ \ : * ? " < > |`) are ignored too, so `ACDC_Live.csv` matches "AC/DC: Live". Upper and lower case must still match.
-- **One match:** its tracks are **replaced**, the first 100 with `PUT /playlists/{id}/items` and the rest appended in batches of 100. It keeps its real Spotify name, description, cover and public/private setting.
+- **One match:** it's updated (see [Keep or replace](#keep-or-replace) below). It keeps its real Spotify name, description, cover and public/private setting.
 - **Several match:** if exactly one has the name in the field character for character, that one is updated. Otherwise the page asks: the file gets a **Choose one…** list of the matching playlists (with track counts), plus **Create a new playlist**. **Import** stays disabled until you choose. Two playlists with the identical name also count as several.
 - **No match:** a new playlist is created with the name in the field. Edit the field to rename it, or to match a different existing playlist.
 - If a CSV has no importable tracks, a matching playlist is left untouched.
 
-Split playlists are matched part by part, so `Name (Part 2 of 3)` updates the playlist with that name. If a part matches several playlists, it's skipped with a message in the log rather than guessed.
+Split playlists are matched part by part, so `Name (Part 2 of 3)` updates the playlist with that name. If a part matches several playlists, the review says it will be skipped, rather than guessing.
+
+#### Keep or replace
+
+An update makes the playlist the CSV's tracks, in the CSV's order (or flow order). What happens to songs in the playlist that aren't in the CSV depends on the choice in step 3:
+
+- **Keep songs added in Spotify after the export** (default): a song you added in Spotify after you exported the CSV stays, after the CSV's tracks, in the order they were in the playlist. Songs added before the export, and not in the CSV, are removed: you took them out when you edited the CSV.
+- **Replace its tracks with exactly the CSV's**: every song not in the CSV is removed.
+
+"After the export" compares each song's **added** date in the playlist with the CSV file's date. For a CSV inside a zip, that's the zip's date, which is when you downloaded the export. It doesn't use Exportify's `Added At` column, because that's the date in the playlist the CSV came from: after re-sorting songs into new mood CSVs, it says nothing about the playlist being updated. If either date is unknown, the song is kept. Local files in the playlist are always removed, because Spotify's API can't add them back; the review counts them separately. The playlist still can't go over 10,000 tracks, so kept songs stop at the cap.
+
+Either way, the review shows how many songs will be removed from each playlist before anything is written, and the **Write to Spotify** button names the number. Tracks are written with `PUT /playlists/{id}/items` for the first 100 and appended in batches of 100.
 
 ### Flow order
 
@@ -156,7 +177,8 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result shares an artist with the CSV, which avoids wrong matches but can miss some songs. Missed rows appear in the report.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
 - **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.
-- **Failures part-way through**: playlists already created or updated stay as they are. An update that stops mid-way can leave a playlist with only some of its tracks; re-running the import replaces them again, without creating duplicates.
+- **Failures part-way through**: playlists already created or updated stay as they are. An update that stops mid-way can leave a playlist with only some of its tracks; re-running the import writes them again, without creating duplicates.
+- **Reading before writing**: the review reads each playlist that will be updated (`GET /playlists/{id}/items`), so preparing it takes a moment for large playlists. If a playlist changes in Spotify between the review and **Write to Spotify**, the write uses what the review showed.
 
 ## Development
 
@@ -174,7 +196,7 @@ docs/
   js/files.js      CSV/zip selection, summary, audio-features warning
   js/flow.js       Camelot keys and flow ordering
   js/names.js      default names from file names, matching to existing playlists
-  js/importer.js   rows -> playlists (create or replace), batching, parts, report
+  js/importer.js   rows -> plan (create, or update keeping or replacing) -> write; batching, parts, report
   js/app.js        page wiring
 tests/             node:test suites with a fake fetch; they never call Spotify
 ```
