@@ -15,7 +15,8 @@ import {
 import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
 import { camelot } from "./flow.js";
-import { importCsv, playlistName, playlistsByName, reportCsv } from "./importer.js";
+import { importCsv, reportCsv } from "./importer.js";
+import { defaultName, matchPlaylist, playlistName } from "./names.js";
 import { SpotifyClient } from "./spotify.js";
 
 const PKCE_KEY = "playlist-porter:pkce";
@@ -25,6 +26,8 @@ const redirectUri = location.origin + location.pathname.replace(/index\.html$/, 
 
 let files = []; // [{file, rows, error}]
 let running = false;
+let owned = null; // the user's own playlists, once fetched
+let loadingOwned = false;
 
 function store(storage) {
   // Storage can throw in some privacy modes; fall back to memory.
@@ -92,7 +95,11 @@ function render() {
   $("client-id-error").textContent = CLIENT_ID_HELP;
   $("client-id-error").hidden = !typed || isValidClientId(typed);
   const usable = files.filter((f) => !f.error);
-  $("import").disabled = running || !signedIn || !usable.length;
+  for (const f of usable) {
+    renderTarget(f, signedIn);
+    f.nameInput.disabled = running;
+  }
+  $("import").disabled = running || !signedIn || !usable.length || usable.some((f) => !f.ready);
   $("import").textContent = usable.length > 1 ? `Import ${usable.length} playlists` : "Import";
   const flow = $("flow").checked;
   $("flow").disabled = running;
@@ -173,6 +180,7 @@ function changeApp() {
   if (running) return;
   const previous = loadClientId(local);
   forgetApp(local);
+  owned = null;
   $("client-id").value = previous; // ready to correct, or replace
   authMessage("");
   render();
@@ -198,20 +206,100 @@ async function selectFiles(list) {
   if (!files.length && list.length && !errors.length) log("No .csv or .zip files in that selection.", { error: true });
   for (const f of files) {
     const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent = playlistName(f.file.name);
     const meta = document.createElement("span");
     meta.className = f.error ? "meta bad" : "meta";
     meta.textContent = f.error ? "not a playlist CSV" : `${f.rows.length.toLocaleString()} rows`;
-    if (f.error) meta.title = f.error;
-    li.append(name, meta);
-    if (!f.error) {
+    if (f.error) {
+      const name = document.createElement("span");
+      name.textContent = f.file.name;
+      meta.title = f.error;
+      li.append(name, meta);
+    } else {
+      // Editable name for a new playlist; it's also what's matched against
+      // the user's existing playlists.
+      f.nameInput = document.createElement("input");
+      f.nameInput.type = "text";
+      f.nameInput.className = "name-input";
+      f.nameInput.value = defaultName(f.file.name);
+      f.nameInput.setAttribute("aria-label", `Playlist name for ${f.file.name}`);
+      f.nameInput.addEventListener("input", render);
+      f.target = document.createElement("div");
+      f.target.className = "target";
       f.start = startPicker(f);
-      li.append(f.start);
+      li.append(f.nameInput, meta, f.target, f.start);
     }
     ul.append(li);
   }
   render();
+  loadOwned();
+}
+
+/** Fetch the user's own playlists once, so each file can show what it updates. */
+async function loadOwned() {
+  const a = auth();
+  if (owned || loadingOwned || !a?.isSignedIn() || !files.length) return;
+  loadingOwned = true;
+  render();
+  try {
+    owned = await new SpotifyClient(a).ownedPlaylists();
+  } catch (e) {
+    authMessage(e.message);
+  } finally {
+    loadingOwned = false;
+    render();
+  }
+}
+
+const trackCount = (p) => {
+  const n = p.items?.total ?? p.tracks?.total;
+  return Number.isFinite(n) ? ` (${n.toLocaleString()} track${n === 1 ? "" : "s"})` : "";
+};
+
+/** Show which playlist a file will update, and set f.choice / f.ready.
+ *  f.choice is passed to importCsv: {playlist} to update, "new" to create, or
+ *  undefined to match automatically at import time. */
+function renderTarget(f, signedIn) {
+  const name = f.nameInput.value.trim();
+  const show = (text, cls = "") => {
+    f.ambiguousSig = null; // the choice list is rebuilt if it comes back
+    f.target.className = `target ${cls}`;
+    f.target.replaceChildren(text);
+  };
+  f.choice = undefined;
+  f.ready = !!name;
+  if (!name) return show("Enter a name for this playlist.", "bad");
+  if (!owned) {
+    return show(
+      loadingOwned ? "Looking up your playlists…" : signedIn ? "" : "Sign in to see whether this updates one of your playlists."
+    );
+  }
+  const match = matchPlaylist(owned, name);
+  if (match.status === "none") return show("Will create a new playlist.");
+  if (match.status === "match") {
+    f.choice = { playlist: match.playlist };
+    return show(`Will update your playlist “${match.playlist.name}”${trackCount(match.playlist)}.`, "ok");
+  }
+  // Several match and none is exact: ask rather than guess.
+  const sig = match.candidates.map((p) => p.id).join() + "|" + name;
+  if (f.ambiguousSig !== sig) {
+    f.ambiguousSig = sig;
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Which playlist ${f.file.name} updates`);
+    select.append(new Option("Several of your playlists match this name. Choose one…", ""));
+    match.candidates.forEach((p, i) => select.append(new Option(`Update “${p.name}”${trackCount(p)}`, String(i))));
+    select.append(new Option(`Create a new playlist “${name}”`, "new"));
+    select.addEventListener("change", render);
+    f.ambiguousSelect = select;
+    f.ambiguousCandidates = match.candidates;
+    f.target.className = "target bad";
+    f.target.replaceChildren(select);
+  }
+  const v = f.ambiguousSelect.value;
+  f.target.className = v ? "target" : "target bad";
+  f.ambiguousSelect.disabled = running;
+  f.ready = !!v;
+  if (v === "new") f.choice = "new";
+  else if (v) f.choice = { playlist: f.ambiguousCandidates[Number(v)] };
 }
 
 async function runImport() {
@@ -230,22 +318,30 @@ async function runImport() {
   const skipped = [];
   let createdCount = 0;
   let updatedCount = 0;
+  let ambiguousCount = 0;
   try {
-    $("progress").textContent = "Looking up your existing playlists…";
-    const existing = playlistsByName(await client.ownedPlaylists());
+    if (!owned) {
+      $("progress").textContent = "Looking up your existing playlists…";
+      owned = await client.ownedPlaylists();
+    }
     for (const [i, f] of usable.entries()) {
       $("progress").textContent = `Importing ${i + 1} of ${usable.length}: ${f.file.name}`;
       const result = await importCsv(f.file.name, await f.file.text(), client, {
         isPublic,
-        existing,
+        name: f.nameInput.value.trim(),
+        owned, // playlists created here are added, so a rerun updates them
+        choice: f.choice,
         flowStart: flow ? Number(f.start?.value) || null : undefined,
         log: (text, url) => log(text, { url }),
       });
       createdCount += result.created.length;
       updatedCount += result.updated.length;
+      ambiguousCount += result.ambiguous.length;
       skipped.push(...result.skipped);
     }
-    $("progress").textContent = `Done: ${createdCount} created, ${updatedCount} updated.`;
+    $("progress").textContent =
+      `Done: ${createdCount} created, ${updatedCount} updated` +
+      (ambiguousCount ? `, ${ambiguousCount} skipped because several playlists matched.` : ".");
   } catch (e) {
     log(e.message, { error: true });
     $("progress").textContent = "Stopped because of an error. Playlists already created or updated stay as they are.";
@@ -284,6 +380,7 @@ $("change-app").addEventListener("click", changeApp);
 $("sign-in").addEventListener("click", signIn);
 $("sign-out").addEventListener("click", () => {
   auth()?.signOut();
+  owned = null;
   authMessage("");
   render();
 });

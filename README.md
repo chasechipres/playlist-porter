@@ -23,7 +23,7 @@ Step 2 of the page walks you through it, with an **Open Exportify** button:
 
 Exportify has no settings: audio features are always included when Spotify returns them. After the files load, the page shows a summary such as `11 playlists, 1,240 tracks, 96% with BPM and key`. If **Flow order** is ticked and the files have no Tempo, Key or Mode values, the page warns you. Those columns are missing if a CSV came from another tool, and blank if Spotify didn't return audio features for that export. Export again from Exportify; if they're still blank, untick Flow order.
 
-Exportify names each file after its playlist with spaces replaced by underscores (`Road Trip` becomes `Road_Trip.csv`), and playlist-porter names playlists after the file. Rename the CSVs first if you want the original names.
+Exportify names each file after its playlist with spaces replaced by underscores (`Road Trip` becomes `Road_Trip.csv`). You don't need to rename anything: playlist-porter treats underscores and spaces as the same when it looks for your existing playlists, and suggests `Road Trip` as the name for a new one. See [Updating existing playlists](#updating-existing-playlists).
 
 These columns let you re-sort a library by mood, not just by artist. For example, use Genres to pick a family (trap, R&B/pop, hyperpop…), then Valence and Energy to split hype tracks from moody ones, song by song. Do the sorting with a spreadsheet, a script or an AI chat, save each group as its own CSV, then import them all with playlist-porter.
 
@@ -31,8 +31,8 @@ These columns let you re-sort a library by mood, not just by artist. For example
 
 ## Features
 
-- One CSV becomes one playlist, named after the file. Drop Exportify's **Export All** zip, several CSVs, or pick a whole folder.
-- **Updates instead of duplicating**: if you already own a playlist with the same name, its tracks are replaced with the CSV's. Re-import a fresh export and new songs slot into the playlist you already have. A new playlist is created only when no name matches.
+- One CSV becomes one playlist. Its name starts as the file name with underscores as spaces, and you can edit it. Drop Exportify's **Export All** zip, several CSVs, or pick a whole folder.
+- **Updates instead of duplicating**: if you already own a playlist with a matching name (underscores and spaces count as the same), its tracks are replaced with the CSV's, and the page shows which playlist each file will update before you import. Re-import a fresh export and new songs slot into the playlist you already have. A new playlist is created only when no name matches.
 - New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
 - Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)).
@@ -84,7 +84,7 @@ The page checks that the Client ID looks right (32 characters, 0–9 and a–f) 
 
 1. Open https://chasechipres.github.io/playlist-porter/.
 2. Set up your app the first time (see above), then click **Sign in with Spotify**. Approve the request, and Spotify sends you back to the page.
-3. Export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. It shows a summary and lists each playlist it will import with its row count.
+3. Export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. It shows a summary and lists each file with an editable playlist name, its row count, and which of your playlists it will update (or that it will create a new one).
 4. Tick **Make new playlists public** if you want that. Tick **Flow order** to sequence tracks like a DJ set, and pick a starting track for each playlist.
 5. Click **Import** and keep the tab open until it finishes. Each created or updated playlist gets an **Open** link. If any rows were skipped, a **Download skipped-rows report** link appears.
 
@@ -92,14 +92,17 @@ The page asks for the `playlist-modify-private` and `playlist-modify-public` per
 
 ### Updating existing playlists
 
-Before importing, the page lists the playlists in your library and keeps the ones you own (not ones you follow or collaborate on). For each CSV:
+When you're signed in and load files, the page lists the playlists in your library and keeps the ones you own (not ones you follow or collaborate on). Each file then shows what it will do: **Will update your playlist "Road Trip" (42 tracks)**, or **Will create a new playlist**.
 
-- If one of yours has exactly the same name (case-sensitive), its tracks are **replaced**: the first 100 with `PUT /playlists/{id}/items`, the rest appended in batches of 100. Its name, description, cover and public/private setting are left as they are.
-- If several of yours share that name, the first one in your library is updated.
-- If none matches, a new playlist is created.
-- If a CSV has no importable tracks, an existing playlist with its name is left untouched.
+Each file has an editable **name**. It starts as the file name with underscores turned into spaces (`Road_Trip.csv` → `Road Trip`), and it's matched against your playlists like this:
 
-Split playlists are matched part by part, so `Name (Part 2 of 3)` updates the playlist with that exact name.
+- **Underscores and spaces count as the same**, so `Road_Trip.csv` matches your playlist "Road Trip", and a playlist really named `lofi_beats` still matches `lofi_beats.csv`. The characters Exportify drops from file names (`/ \ : * ? " < > |`) are ignored too, so `ACDC_Live.csv` matches "AC/DC: Live". Upper and lower case must still match.
+- **One match:** its tracks are **replaced**, the first 100 with `PUT /playlists/{id}/items` and the rest appended in batches of 100. It keeps its real Spotify name, description, cover and public/private setting.
+- **Several match:** if exactly one has the name in the field character for character, that one is updated. Otherwise the page asks: the file gets a **Choose one…** list of the matching playlists (with track counts), plus **Create a new playlist**. **Import** stays disabled until you choose. Two playlists with the identical name also count as several.
+- **No match:** a new playlist is created with the name in the field. Edit the field to rename it, or to match a different existing playlist.
+- If a CSV has no importable tracks, a matching playlist is left untouched.
+
+Split playlists are matched part by part, so `Name (Part 2 of 3)` updates the playlist with that name. If a part matches several playlists, it's skipped with a message in the log rather than guessed.
 
 ### Flow order
 
@@ -170,6 +173,7 @@ docs/
   js/zip.js        in-browser zip reading (DecompressionStream)
   js/files.js      CSV/zip selection, summary, audio-features warning
   js/flow.js       Camelot keys and flow ordering
+  js/names.js      default names from file names, matching to existing playlists
   js/importer.js   rows -> playlists (create or replace), batching, parts, report
   js/app.js        page wiring
 tests/             node:test suites with a fake fetch; they never call Spotify

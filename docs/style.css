@@ -104,6 +104,14 @@ button:focus-visible, .file-btn:focus-within, input:focus-visible {
   background: var(--bg); color: var(--text); font: inherit;
 }
 .hint { color: var(--muted); font-size: 0.9rem; }
+.file-list .name-input {
+  flex: 1 1 200px; min-width: 0; padding: 5px 8px;
+  font-family: inherit; font-weight: 600;
+}
+.file-list .target { flex: 1 1 100%; color: var(--muted); font-size: 0.88rem; }
+.file-list .target:empty { display: none; }
+.file-list .target.ok { color: var(--ok); }
+.file-list .target.bad { color: var(--error); }
 .note { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 0.92rem; }
 .steps { padding-left: 22px; margin: 0 0 14px; }
 .steps li { margin: 6px 0; }
