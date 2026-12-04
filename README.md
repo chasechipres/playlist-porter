@@ -6,7 +6,7 @@ Import playlists from CSV files into Spotify, with no limit on how many playlist
 
 It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates or updates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
 
-You can try it before setting anything up: load your files and preview each playlist's track order without an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
+You can try it before setting anything up: click **See an example** to load a demo playlist in flow order, or load your own files and preview each playlist's track order, all without an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
 
 Not affiliated with or endorsed by Spotify.
 
@@ -17,7 +17,7 @@ playlist-porter only imports. To get CSVs of your playlists, use [Exportify](htt
 - **Genres**, from each artist's Spotify profile
 - **Audio features**: Danceability, Energy, Valence (how happy a track sounds), Tempo, Key, Loudness and more
 
-Step 1 of the page walks you through it, with an **Open Exportify** button:
+Step 1 (**Load**) of the page has an **Open Exportify** button, with these steps under **How does this work?**:
 
 1. On [exportify.net](https://exportify.net), click **Get Started** and sign in with Spotify. Exportify uses its own Spotify app, so this doesn't need yours.
 2. Click **Export All** to download every playlist as one zip (`spotify_playlists.zip`), or click **Export** next to a playlist to download just that one as a CSV.
@@ -40,7 +40,8 @@ These columns let you re-sort a library by mood, not just by artist. For example
 - **Results screen**: a link to each created or updated playlist, with track counts, and the skipped-rows report.
 - New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
-- Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)).
+- Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)). The preview draws the set's energy as a small curve and colours each track by its key, so the ordering shows at a glance.
+- **See an example**: a bundled demo playlist (`docs/sample/Sunset_Drive.csv`, made-up tracks with tempo, key, mode and energy) loads in flow order, so you can see the preview before going to Exportify. It's preview only: it can't be imported.
 - Adds tracks in batches of 100 and retries on rate limits (`429` + `Retry-After`).
 - Splits playlists over Spotify's 10,000-track cap into `Name (Part 1 of N)`, `Name (Part 2 of N)`, ….
 - Skips `spotify:local:` files, unrecognised URIs and rows with no search match, and offers a downloadable report listing them.
@@ -59,7 +60,7 @@ No client secret is involved. The page signs in with OAuth Authorization Code + 
 
 ## Set up your Spotify app
 
-The first time you click **Import**, the page walks you through these steps. You can load and preview files before this. It takes about two minutes and only has to be done once per browser.
+The first time you click **Import**, the page shows these steps in short form, with the details under **Why do I need my own app?**. You can load and preview files before this. It takes about two minutes and only has to be done once per browser.
 
 **Before you start:** the app's owner needs an active Spotify Premium subscription.
 
@@ -87,11 +88,13 @@ The page checks that the Client ID looks right (32 characters, 0–9 and a–f) 
 
 ## Use it
 
-1. Open https://chasechipres.github.io/playlist-porter/.
-2. Export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet.
-3. Check your playlists. The page shows a summary and lists each file with an editable playlist name and its row count. Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
-4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with each track's Camelot key and BPM.
-5. In step 3, tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
+The page has three steps, **Load**, **Check** and **Import**, with a slim progress bar at the top. One step is open at a time. A finished step collapses to one line, such as `11 playlists loaded · Change`: click it, or its part of the progress bar, to reopen it. Details sit behind small **How does this work?** toggles.
+
+1. Open https://chasechipres.github.io/playlist-porter/. To look around first, click **See an example**.
+2. **Load**: export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet. The page moves on to **Check**.
+3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count. Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
+4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with the energy curve, key colours, and each track's Camelot key and BPM. Click **Continue**.
+5. **Import**: tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
 6. Click **Import**. The first time, the page asks you to set up your app (see above). Then it opens Spotify's sign-in in a small window, so the files you loaded stay on the page. Once signed in, each file shows which of your playlists it will update.
 7. Check the review. It lists each playlist to be created or updated with how many tracks are new, kept and removed, and every name-search match (`"Song" – Artist → "Song (Remastered)" – Artist`, or **not found**). If any songs will be removed, the button says so: **Write to Spotify and remove 3 songs**. Click **Back** to change something instead.
 8. Click **Write to Spotify** and keep the tab open until it finishes. The results show a link to each created or updated playlist, how many tracks it has, and how many songs were kept or removed. If any rows were skipped, a **Download the skipped-rows report** link appears. Step-by-step messages are under **Details**.
@@ -136,6 +139,8 @@ Tick **Flow order** to reorder each CSV like a DJ set before it's imported. It u
 - Tracks with tempo and key but no `Energy` value fall back to a tempo build: about 1% faster each step for the first 70%, then about 1% slower.
 - If no compatible track is left, it takes the nearest remaining one in tempo and key so nothing is dropped.
 - Rows with no tempo, no key (Spotify's `-1`) or no mode go at the end, in CSV order. A CSV with none of these columns keeps its order.
+
+In the preview, the curve above the track list is each track's Energy in set order, scaled to the range the playlist uses. Each dot, and the swatch beside each track, is coloured by its Camelot key. Neighbouring numbers on the wheel get neighbouring hues (30° apart), so a run of compatible keys reads as one colour family. Minor (`A`) and major (`B`) keys at the same number share a colour: minor dots are hollow and major dots are filled. Hover over a dot for its track, key, BPM and energy.
 
 #### Why each column has its own job
 
@@ -189,6 +194,8 @@ The site is the `docs/` folder, published by GitHub Pages from `main`.
 ```
 docs/
   index.html, style.css
+  favicon.svg, og.png   logo and share image (og.png is rendered from tools/og-image.html)
+  sample/          the "See an example" playlist
   js/csv.js        CSV parsing
   js/auth.js       PKCE sign-in and token refresh
   js/spotify.js    API calls, retry, search matching
@@ -197,7 +204,8 @@ docs/
   js/flow.js       Camelot keys and flow ordering
   js/names.js      default names from file names, matching to existing playlists
   js/importer.js   rows -> plan (create, or update keeping or replacing) -> write; batching, parts, report
-  js/app.js        page wiring
+  js/viz.js        key colours and the energy curve for the preview
+  js/app.js        page wiring: steps, preview, sign-in, review, results
 tests/             node:test suites with a fake fetch; they never call Spotify
 ```
 

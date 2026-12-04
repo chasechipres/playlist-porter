@@ -22,6 +22,7 @@ import { camelot, flowOrder } from "./flow.js";
 import { applyPlan, planCsv, reportCsv } from "./importer.js";
 import { defaultName, matchPlaylist } from "./names.js";
 import { SpotifyClient } from "./spotify.js";
+import { energyPoints, keyHue, smoothPath } from "./viz.js";
 
 const PKCE_KEY = "playlist-porter:pkce"; // sign-in in this tab (fallback)
 const POPUP_KEY = "playlist-porter:popup-state"; // sign-in running in a popup
@@ -39,6 +40,9 @@ let setupWanted = false; // Import was clicked before an app was set up
 let pendingAuth = null; // {verifier, state} while sign-in runs in a popup
 let pendingImport = false; // go on to the review once signed in
 let plans = null; // [{f, plan}] shown in the review, until written or changed
+let step = 1; // the one open step: 1 Load, 2 Check, 3 Import
+let isSample = false; // the bundled example is loaded: preview only
+let importLine = ""; // step 3's one-line summary once something was written
 
 function store(storage) {
   // Storage can throw in some privacy modes; fall back to memory.
@@ -69,7 +73,15 @@ function authMessage(text, { offerSameTab = false } = {}) {
   $("auth-message").textContent = text;
   $("auth-box").hidden = !text;
   $("sign-in-here").hidden = !offerSameTab;
-  if (text) $("import-section").hidden = false;
+  if (text) step = 3;
+}
+
+/** Open one step; the others collapse to their one-line summary. */
+function goTo(n) {
+  if (running) return;
+  step = n;
+  render();
+  document.querySelector(`.step[data-step="${n}"]`).scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function progress(text) {
@@ -123,10 +135,33 @@ function render() {
   $("client-id-error").textContent = CLIENT_ID_HELP;
   $("client-id-error").hidden = !typed || isValidClientId(typed);
 
-  // Step 2: the files.
+  // The steps: one open, the ones reached collapse to a summary line.
   const list = usable();
-  $("check").hidden = !files.length;
-  $("import-section").hidden = !files.length && $("auth-box").hidden;
+  const importable = list.length > 0 && !isSample;
+  const reached = Math.max(!list.length ? 1 : importable ? 3 : 2, $("auth-box").hidden ? 1 : 3);
+  if (step > reached) step = reached;
+  for (const sec of document.querySelectorAll(".step")) {
+    const n = Number(sec.dataset.step);
+    sec.dataset.state = n === step ? "open" : n <= reached ? "closed" : "locked";
+  }
+  for (const b of document.querySelectorAll("[data-goto]")) {
+    const n = Number(b.dataset.goto);
+    b.disabled = running || n > reached;
+    if (b.classList.contains("step-head")) b.setAttribute("aria-expanded", String(n === step));
+    else {
+      b.dataset.state = n < step ? "done" : n === step ? "current" : "todo";
+      if (n === step) b.setAttribute("aria-current", "step");
+      else b.removeAttribute("aria-current");
+    }
+  }
+  $("load-line").textContent = list.length ? `${plural(list.length, "playlist")} loaded${isSample ? " (example)" : ""}` : "";
+  $("check-line").textContent = list.length ? (flowOn() ? "Flow order" : "Playlist order") : "";
+  $("import-line").textContent = importLine;
+  $("sample-note").hidden = !isSample;
+  $("to-import").hidden = isSample;
+  $("to-import").disabled = running || !importable;
+
+  // Step 2: the files.
   const summary = summarize(list.map((f) => f.rows));
   $("summary").textContent = summaryText(summary);
   $("flow").disabled = running;
@@ -144,15 +179,15 @@ function render() {
 
   // Step 3: import.
   const notReady = list.filter((f) => !f.ready);
-  $("import").disabled = running || !list.length || notReady.length > 0;
+  $("import").disabled = running || !importable || notReady.length > 0;
   $("import").textContent = list.length > 1 ? `Import ${list.length} playlists` : "Import";
   $("import-hint").textContent = notReady.length
-    ? `Give each playlist a name, and choose which playlist to update where several match (${plural(notReady.length, "file")} above).`
+    ? `Name each playlist, and choose which to update where several match (step 2).`
     : !a
-      ? "First you'll set up your Spotify app (one time). Nothing changes in Spotify until you've checked the review."
+      ? "You'll connect your Spotify app first. Nothing changes until you confirm."
       : !signedIn
-        ? "You'll sign in with Spotify first. Nothing changes in Spotify until you've checked the review."
-        : "Nothing changes in Spotify until you've checked the review that comes next.";
+        ? "You'll sign in first. Nothing changes until you confirm."
+        : "Nothing changes in Spotify until you confirm.";
   for (const el of [$("public"), ...document.querySelectorAll('input[name="mode"]')]) el.disabled = running;
   $("review").hidden = !plans;
   $("confirm").disabled = running;
@@ -182,8 +217,10 @@ function startPicker(f) {
   return select;
 }
 
-async function selectFiles(list) {
+async function selectFiles(list, { sample = false } = {}) {
   if (running) return;
+  isSample = sample;
+  importLine = "";
   const { csvs, errors } = await collectCsvs([...list]);
   files = await Promise.all(
     csvs.map(async (file) => {
@@ -222,9 +259,10 @@ async function selectFiles(list) {
     f.nameInput.setAttribute("aria-label", `Playlist name for ${f.file.name}`);
     f.nameInput.addEventListener("input", changed);
     f.target = Object.assign(document.createElement("div"), { className: "target" });
-    f.searchCount = f.rows.filter((r) => !r.uri && r.name).length;
+    // The example has no Spotify links on purpose: it's never imported.
+    f.searchCount = sample ? 0 : f.rows.filter((r) => !r.uri && r.name).length;
     f.details = Object.assign(document.createElement("details"), { className: "preview" });
-    f.details.append(document.createElement("summary"), document.createElement("ol"));
+    f.details.append(document.createElement("summary"), Object.assign(document.createElement("div"), { className: "chart" }), document.createElement("ol"));
     f.details.addEventListener("toggle", () => renderPreview(f));
     li.append(f.nameInput, meta, f.target, f.details);
     ul.append(li);
@@ -236,8 +274,26 @@ async function selectFiles(list) {
     row.append(f.startLabel, f.start);
     pickers.append(row);
   }
+  if (usable().length) step = 2;
   render();
-  loadOwned();
+  if (step === 2) $("step-check").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (!sample) loadOwned();
+}
+
+/** The bundled example: one playlist with tempo, key, mode and energy, shown
+ *  in flow order with its preview open. It can't be imported. */
+async function loadSample() {
+  try {
+    const resp = await fetch("sample/Sunset_Drive.csv");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const file = new File([await resp.text()], "Sunset_Drive.csv", { type: "text/csv" });
+    $("flow").checked = true;
+    await selectFiles([file], { sample: true });
+    if (files[0]?.details) files[0].details.open = true;
+  } catch (e) {
+    $("load-errors").textContent = `Couldn't load the example (${e.message}).`;
+    $("load-errors").hidden = false;
+  }
 }
 
 /** Rows in the order they'd be imported: flow order when it's on. Cached,
@@ -254,7 +310,7 @@ function orderedRows(f) {
 
 /** The collapsible track list. Built only while open. */
 function renderPreview(f) {
-  const [summary, ol] = f.details.children;
+  const [summary, chart, ol] = f.details.children;
   summary.textContent =
     `Preview ${plural(f.rows.length, "track")}` +
     (flowOn() ? " in flow order" : "") +
@@ -263,20 +319,78 @@ function renderPreview(f) {
   const rows = orderedRows(f);
   if (f.previewBuilt) return;
   f.previewBuilt = true;
+  chart.replaceChildren(...(flowOn() ? [energyChart(rows)].filter(Boolean) : []));
   ol.replaceChildren(
     ...rows.map((r) => {
       const li = document.createElement("li");
+      const hue = flowOn() && r.tempo > 0 ? keyHue(camelot(r.key, r.mode)) : null;
+      if (hue) li.append(swatch(hue, "span"));
       li.append(Object.assign(document.createElement("span"), { textContent: r.name || r.uri || "(no name)" }));
       if (r.artists) li.append(Object.assign(document.createElement("span"), { className: "artist", textContent: ` – ${firstArtist(r.artists)}` }));
       const tag = (text, cls = "") => li.append(" ", Object.assign(document.createElement("span"), { className: `tag ${cls}`, textContent: text }));
       const code = camelot(r.key, r.mode);
       if (flowOn() && code && r.tempo > 0) tag(`${code} · ${Math.round(r.tempo)} BPM`);
+      if (isSample) return li; // never imported, so no import tags
       if (r.uri.startsWith("spotify:local:")) tag("local file: skipped", "bad");
       else if (!r.uri && r.name) tag("matched by name search", "search");
       else if (!r.uri) tag("no URI or name: skipped", "bad");
       return li;
     })
   );
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs = {}) => {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
+
+/** A key colour mark: hollow for minor (A), filled for major (B). */
+function swatch({ hue, minor }, tag) {
+  const el = tag === "span" ? document.createElement("span") : svgEl(tag);
+  el.setAttribute("class", `keyed ${minor ? "key-a" : "key-b"}${tag === "span" ? " swatch" : ""}`);
+  el.style.setProperty("--key-hue", hue);
+  return el;
+}
+
+/** The set's energy as a small curve, one dot per track coloured by key. Only
+ *  the flow-ordered tracks (with tempo and key) are drawn. Null if no Energy. */
+function energyChart(rows) {
+  const flowed = rows.filter((r) => camelot(r.key, r.mode) && r.tempo > 0);
+  const values = flowed.map((r) => (r.energy >= 0 && r.energy <= 1 ? r.energy : null));
+  const known = values.filter((v) => v !== null);
+  if (!known.length) return null;
+  const W = 600;
+  const H = 96;
+  // Fit the range the set uses, so its shape shows even if every track is loud.
+  const min = Math.max(0, Math.min(...known) - 0.05);
+  const max = Math.min(1, Math.max(...known) + 0.05);
+  const points = energyPoints(values, { width: W, height: H, pad: 10, min, max });
+  const line = smoothPath(points);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "energy", role: "img" });
+  svg.setAttribute(
+    "aria-label",
+    `Energy across ${plural(flowed.length, "track")}: from ${known[0].toFixed(2)} up to ${Math.max(...known).toFixed(2)}, ending at ${known.at(-1).toFixed(2)}`
+  );
+  const first = points[0];
+  const last = points.at(-1);
+  svg.append(
+    svgEl("path", { d: `${line} L${last.x} ${H} L${first.x} ${H} Z`, class: "area" }),
+    svgEl("path", { d: line, class: "line" })
+  );
+  const r = Math.max(2.5, Math.min(6, 300 / flowed.length));
+  for (const p of points) {
+    const row = flowed[p.i];
+    const code = camelot(row.key, row.mode);
+    const dot = swatch(keyHue(code), "circle");
+    for (const [k, v] of Object.entries({ cx: p.x, cy: p.y, r })) dot.setAttribute(k, v);
+    const title = svgEl("title");
+    title.textContent = `${row.name || row.uri} · ${code} · ${Math.round(row.tempo)} BPM · energy ${row.energy.toFixed(2)}`;
+    dot.append(title);
+    svg.append(dot);
+  }
+  return svg;
 }
 
 /** Fetch the user's own playlists once, so each file can show what it updates. */
@@ -313,7 +427,7 @@ function renderTarget(f, signedIn) {
   f.choice = undefined;
   f.ready = !!name;
   if (!name) return show("Enter a name for this playlist.", "bad");
-  if (!owned) return show(loadingOwned ? "Looking up your playlists…" : "");
+  if (isSample || !owned)return show(loadingOwned ? "Looking up your playlists…" : "");
   const match = matchPlaylist(owned, name);
   if (match.status === "none") return show("New playlist");
   if (match.status === "match") {
@@ -345,7 +459,7 @@ function renderTarget(f, signedIn) {
 // ---------- Step 3: sign in only when importing ----------
 
 function startImport() {
-  if (running) return;
+  if (running || isSample) return;
   const a = auth();
   pendingImport = true;
   authMessage("");
@@ -370,6 +484,7 @@ function signIn() {
       "Your browser blocked the Spotify sign-in window. Allow pop-ups for this page and try again, or sign in in this tab (you'll need to add your files again afterwards).",
       { offerSameTab: true }
     );
+    render();
     return;
   }
   const verifier = makeVerifier();
@@ -641,6 +756,7 @@ function showResults({ created, updated, ambiguous, skipped }, error) {
   const parts = [`${created.length} created`, `${updated.length} updated`];
   if (ambiguous.length) parts.push(`${ambiguous.length} skipped because several playlists matched`);
   $("results-summary").textContent = parts.join(", ") + ".";
+  importLine = error ? "Stopped by an error" : `Done: ${parts.slice(0, 2).join(", ")}`;
   const ul = $("results-list");
   ul.replaceChildren();
   const row = (p, what) => {
@@ -719,6 +835,10 @@ $("flow").addEventListener("change", changed);
 $("public").addEventListener("change", changed);
 for (const el of document.querySelectorAll('input[name="mode"]')) el.addEventListener("change", changed);
 $("import").addEventListener("click", startImport);
+$("sample").addEventListener("click", loadSample);
+$("load-own").addEventListener("click", () => goTo(1));
+$("to-import").addEventListener("click", () => goTo(3));
+for (const b of document.querySelectorAll("[data-goto]")) b.addEventListener("click", () => goTo(Number(b.dataset.goto)));
 $("confirm").addEventListener("click", writePlans);
 $("cancel-review").addEventListener("click", changed);
 window.addEventListener("beforeunload", (e) => {
