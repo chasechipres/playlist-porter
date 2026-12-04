@@ -7,6 +7,7 @@ token.json
 
 # Personal playlist data and import reports (tests build their CSVs in memory)
 *.csv
+!docs/sample/*.csv
 playlists/
 skipped-tracks.csv
 
