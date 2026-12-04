@@ -5,6 +5,19 @@ export const SEARCH_LIMIT = 10; // Spotify's maximum since the February 2026 cha
 
 export class SpotifyError extends Error {}
 
+/** 403: in Development Mode this almost always means the signed-in account
+ *  isn't on the app's User Management allowlist. */
+export class NotAllowlistedError extends SpotifyError {}
+
+export function notAllowlistedMessage(detail) {
+  return (
+    `Spotify refused access (403${detail ? `: ${detail}` : ""}). The Spotify account you signed in with ` +
+    `probably isn't on your app's allowlist. In the Spotify Developer Dashboard, open your app, go to ` +
+    `User Management, and add that account's name and email (even if you own the app). ` +
+    `The app's owner also needs Spotify Premium. Then sign out and sign in again.`
+  );
+}
+
 const realSleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 
 function retryAfter(resp) {
@@ -67,6 +80,7 @@ export class SpotifyClient {
         try {
           msg = JSON.parse(text).error?.message ?? msg;
         } catch {}
+        if (resp.status === 403) throw new NotAllowlistedError(notAllowlistedMessage(msg));
         throw new SpotifyError(`${method} ${path} failed (${resp.status}): ${msg}`);
       }
       return text ? JSON.parse(text) : null;

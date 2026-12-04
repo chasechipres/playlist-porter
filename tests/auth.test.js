@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Auth, AuthError, SCOPES, authorizeUrl, challengeFor, makeVerifier } from "../docs/js/auth.js";
+import {
+  Auth,
+  AuthError,
+  CLIENT_ID_HELP,
+  CLIENT_ID_KEY,
+  SCOPES,
+  authorizeUrl,
+  challengeFor,
+  forgetApp,
+  isValidClientId,
+  loadClientId,
+  makeVerifier,
+  saveClientId,
+} from "../docs/js/auth.js";
 import { fakeFetch, memoryStorage } from "./helpers.js";
 
 test("PKCE challenge is unpadded base64url SHA-256", async () => {
@@ -97,4 +110,58 @@ test("sign out clears the token", async () => {
   auth._store({ access_token: "a", refresh_token: "r", expires_in: 3600 });
   auth.signOut();
   assert.equal(auth.isSignedIn(), false);
+});
+
+const ID = "0123456789abcdef0123456789abcdef";
+
+test("Client ID format: 32 hex characters, surrounding spaces ignored", () => {
+  assert.equal(isValidClientId(ID), true);
+  assert.equal(isValidClientId(` ${ID.toUpperCase()}\n`), true);
+  assert.equal(isValidClientId(""), false);
+  assert.equal(isValidClientId(null), false);
+  assert.equal(isValidClientId(ID.slice(1)), false); // 31 chars
+  assert.equal(isValidClientId(ID + "0"), false); // 33 chars
+  assert.equal(isValidClientId(ID.slice(1) + "g"), false); // not hex
+  assert.equal(isValidClientId("https://developer.spotify.com/dashboard/" + ID), false);
+});
+
+test("Client ID starts blank and is saved to storage only when valid", () => {
+  const storage = memoryStorage();
+  assert.equal(loadClientId(storage), "");
+  assert.throws(() => saveClientId(storage, "my-client-secret"), (e) => e instanceof AuthError && e.message === CLIENT_ID_HELP);
+  assert.equal(storage.getItem(CLIENT_ID_KEY), null);
+  saveClientId(storage, `  ${ID} `);
+  assert.equal(storage.getItem(CLIENT_ID_KEY), ID);
+  assert.equal(loadClientId(storage), ID);
+});
+
+test("a malformed stored Client ID is ignored", () => {
+  const storage = memoryStorage();
+  storage.setItem(CLIENT_ID_KEY, "not-an-id");
+  assert.equal(loadClientId(storage), "");
+});
+
+test("Change app forgets the Client ID and its token", () => {
+  const storage = memoryStorage();
+  saveClientId(storage, ID);
+  const auth = new Auth({ clientId: ID, redirectUri: "https://r/", storage, fetch: fakeFetch([]) });
+  auth._store({ access_token: "a", refresh_token: "r", expires_in: 3600 });
+  assert.equal(auth.isSignedIn(), true);
+  forgetApp(storage);
+  assert.equal(loadClientId(storage), "");
+  assert.equal(auth.isSignedIn(), false);
+});
+
+test("a wrong Redirect URI gets a plain explanation naming the exact URI", async () => {
+  const { auth } = make([[400, { error: "invalid_grant", error_description: "Invalid redirect URI" }]]);
+  await assert.rejects(auth.exchangeCode("x", "y"), (e) => {
+    assert.match(e.message, /Spotify rejected the Redirect URI/);
+    assert.match(e.message, /add exactly https:\/\/r\/ \(including the trailing \/\)/);
+    return true;
+  });
+});
+
+test("a bad Client ID gets a plain explanation pointing to Change app", async () => {
+  const { auth } = make([[400, { error: "invalid_client", error_description: "Invalid client" }]]);
+  await assert.rejects(auth.exchangeCode("x", "y"), /doesn't recognise this Client ID.*Change app/);
 });

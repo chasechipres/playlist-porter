@@ -16,20 +16,38 @@
 
     <section aria-labelledby="s1">
       <h2 id="s1"><span class="num">1</span> Connect your Spotify app</h2>
-      <p>You need your own free Spotify developer app (Spotify Premium required). <a href="https://github.com/chasechipres/playlist-porter#set-up-your-spotify-app">Setup takes about two minutes.</a> Add this exact Redirect URI in its settings:</p>
-      <div class="copy-row">
-        <code id="redirect-uri"></code>
-        <button type="button" id="copy-redirect" class="secondary">Copy</button>
+      <div id="setup">
+        <p>playlist-porter signs in through <strong>your own</strong> free Spotify developer app. Spotify limits each app to 5 users, so bringing your own means anyone can use this page. Setup takes about two minutes and only has to be done once.</p>
+        <p class="note"><strong>Before you start:</strong> the app's owner needs an active <strong>Spotify Premium</strong> subscription. You may also need to add your own Spotify account under <strong>User Management</strong> (step 5), even as the owner.</p>
+        <ol class="steps">
+          <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify Developer Dashboard</a>, log in and click <strong>Create app</strong>. Enter any name and description.</li>
+          <li>Under <strong>Redirect URIs</strong>, add exactly this address, including the trailing <code>/</code>:
+            <div class="copy-row">
+              <code id="redirect-uri"></code>
+              <button type="button" id="copy-redirect" class="secondary">Copy</button>
+            </div>
+          </li>
+          <li>Under <strong>Which API/SDKs are you planning to use?</strong>, tick <strong>Web API</strong>. Accept the terms and click <strong>Save</strong>.</li>
+          <li>Open the app's <strong>Settings</strong> and copy the <strong>Client ID</strong>. You don't need the client secret: this page signs in with PKCE, which doesn't use one.</li>
+          <li>Open <strong>User Management</strong> and add the name and email of each Spotify account that will sign in, including your own (5 accounts max).</li>
+        </ol>
+        <label for="client-id">Client ID</label>
+        <div class="row">
+          <input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="32-character Client ID from your app's Settings">
+          <button type="button" id="save-client-id" disabled>Use this app</button>
+        </div>
+        <p id="client-id-error" class="field-error" hidden></p>
       </div>
-      <label for="client-id">Client ID</label>
-      <div class="row">
-        <input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="32-character Client ID from your app's settings">
+      <div id="connected" hidden>
+        <p>Using your Spotify app <code id="app-id"></code> · <button type="button" id="change-app" class="link">Change app</button></p>
+        <div class="row auth-row">
+          <span id="auth-status" class="status">Not signed in</span>
+          <button type="button" id="sign-in">Sign in with Spotify</button>
+          <button type="button" id="sign-out" class="secondary" hidden>Sign out</button>
+        </div>
+        <p id="sign-in-help" class="hint" hidden>If Spotify shows <strong>INVALID_CLIENT: Invalid redirect URI</strong>, your app's Redirect URI doesn't exactly match <code class="redirect-uri-inline"></code>: fix it in the dashboard and try again. <strong>INVALID_CLIENT: Invalid client</strong> means the Client ID is wrong: click <strong>Change app</strong> and paste it again.</p>
       </div>
-      <div class="row auth-row">
-        <span id="auth-status" class="status">Not signed in</span>
-        <button type="button" id="sign-in">Sign in with Spotify</button>
-        <button type="button" id="sign-out" class="secondary" hidden>Sign out</button>
-      </div>
+      <p id="auth-message" class="field-error" role="alert" hidden></p>
     </section>
 
     <section aria-labelledby="s2">

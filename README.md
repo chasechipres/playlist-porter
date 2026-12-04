@@ -33,40 +33,52 @@ These columns let you re-sort a library by mood, not just by artist. For example
 
 ## Why bring your own app?
 
-Since February 2026, Spotify's **Development Mode** has these limits:
+playlist-porter has no shared, built-in Spotify app. Everyone signs in through a free developer app of their own. That's because of two Spotify rules:
 
-- The app owner needs an **active Spotify Premium** subscription, or the app stops working.
-- Each app can have **at most 5 users**, and each user must be added by email in the app's dashboard.
-- Spotify applied these rules to new apps from 11 February 2026 and to existing Development Mode apps from 9 March 2026.
+- **Development Mode allows at most 5 users per app.** Each user must be added by name and email under the app's **User Management**, and the app owner needs an **active Spotify Premium** subscription, or the app stops working. Spotify applied these rules to new apps from 11 February 2026 and to existing Development Mode apps from 9 March 2026.
+- **Extended Quota Mode, which lifts the cap, is for organisations only.** Since 15 May 2025, Spotify only accepts Extended Quota applications from registered businesses with an established, large-scale service. Individual developers and hobby projects can't get it.
 
-Extended Quota Mode removes these limits, but Spotify grants it only to established businesses. So instead of everyone sharing one app (which caps out at 5 people), **each user registers their own free developer app** and pastes its Client ID into the page. PKCE means no client secret is ever needed or stored.
+One shared app could therefore serve only 5 people, ever. With your own app, the 5-user cap applies only to the people you add yourself, and the page works for anyone who sets one up.
+
+No client secret is involved. The page signs in with OAuth Authorization Code + PKCE, which needs only the public Client ID, so there's no secret to paste, store or leak.
 
 ## Set up your Spotify app
 
-You need a Spotify Premium account. This takes about two minutes and only has to be done once.
+On your first visit, the page walks you through these steps before you can sign in. It takes about two minutes and only has to be done once per browser.
 
-1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in.
-2. Click **Create app**.
-3. Enter any name and description.
-4. Under **Redirect URIs**, add exactly:
+**Before you start:** the app's owner needs an active Spotify Premium subscription.
+
+1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), log in and click **Create app**. Enter any name and description.
+2. Under **Redirect URIs**, add exactly:
    ```
    https://chasechipres.github.io/playlist-porter/
    ```
    The page shows this address with a Copy button. It must match exactly, including the trailing `/`.
-5. Under **Which API/SDKs are you planning to use?**, tick **Web API**.
-6. Accept the terms and click **Save**.
-7. Open the app's **Settings** and copy the **Client ID**. You don't need the client secret.
-8. If someone other than the app owner will use it, add their name and Spotify account email under **User Management** (5 users max).
+3. Under **Which API/SDKs are you planning to use?**, tick **Web API**. Accept the terms and click **Save**.
+4. Open the app's **Settings** and copy the **Client ID**. You don't need the client secret.
+5. Open **User Management** and add the name and Spotify account email of everyone who will sign in, **including yourself**: even the owner may need to be listed (5 people max).
+6. Paste the Client ID into the page and click **Use this app**.
+
+The page checks that the Client ID looks right (32 characters, 0–9 and a–f) before saving it, and keeps it in this browser's local storage. **Sign in with Spotify** stays disabled until a valid ID is saved. To switch to a different app, click **Change app**. That forgets the saved ID and signs you out.
+
+### If sign-in goes wrong
+
+| What you see | What it means |
+| --- | --- |
+| Spotify's page says **INVALID_CLIENT: Invalid redirect URI** | Your app's Redirect URI doesn't exactly match the page's address. Copy it from the page into the dashboard, save, and sign in again. |
+| Spotify's page says **INVALID_CLIENT: Invalid client** | The Client ID is wrong. Click **Change app** and paste it again from your app's Settings. |
+| The page says **Spotify refused access (403)** | The Spotify account you signed in with isn't on your app's **User Management** list, or the app owner's Premium has lapsed. Add the account, then sign out and in again. The page checks this right after sign-in. |
+| The page says the Client ID doesn't look right | You pasted something other than the Client ID, such as the client secret or a URL. |
 
 ## Use it
 
 1. Open https://chasechipres.github.io/playlist-porter/.
-2. Paste your Client ID and click **Sign in with Spotify**. Approve the request, and Spotify sends you back to the page.
+2. Set up your app the first time (see above), then click **Sign in with Spotify**. Approve the request, and Spotify sends you back to the page.
 3. Choose CSV files or a folder. The page lists each playlist it will import and how many rows it has.
 4. Tick **Make new playlists public** if you want that. Tick **Flow order** to sequence tracks like a DJ set, and pick a starting track for each playlist.
 5. Click **Import** and keep the tab open until it finishes. Each created or updated playlist gets an **Open** link. If any rows were skipped, a **Download skipped-rows report** link appears.
 
-The page asks for the `playlist-modify-private` and `playlist-modify-public` permissions, plus `playlist-read-private` so it can find playlists you already have. If you signed in before that permission was added, the page asks you to sign in again. Your Client ID and sign-in token are kept in this browser's local storage. **Sign out** deletes the token.
+The page asks for the `playlist-modify-private` and `playlist-modify-public` permissions, plus `playlist-read-private` so it can find playlists you already have. If you signed in before that permission was added, the page asks you to sign in again. Your Client ID and sign-in token are kept in this browser's local storage. **Sign out** deletes the token. **Change app** deletes both.
 
 ### Updating existing playlists
 

@@ -6,8 +6,36 @@ export const AUTHORIZE_URL = "https://accounts.spotify.com/authorize";
 export const TOKEN_URL = "https://accounts.spotify.com/api/token";
 export const SCOPES = "playlist-modify-private playlist-modify-public playlist-read-private";
 const TOKEN_KEY = "playlist-porter:token";
+export const CLIENT_ID_KEY = "playlist-porter:client-id";
 
 export class AuthError extends Error {}
+
+// Spotify Client IDs are 32 hexadecimal characters.
+const CLIENT_ID_RE = /^[0-9a-f]{32}$/i;
+export const CLIENT_ID_HELP =
+  "That doesn't look like a Client ID. It's 32 letters and numbers (0–9 and a–f), shown on your app's Settings page in the Spotify Developer Dashboard. Don't paste the client secret.";
+
+export function isValidClientId(id) {
+  return CLIENT_ID_RE.test(String(id ?? "").trim());
+}
+
+/** The saved Client ID, or "" if none (or a malformed one) is stored. */
+export function loadClientId(storage) {
+  const id = (storage.getItem(CLIENT_ID_KEY) ?? "").trim();
+  return isValidClientId(id) ? id : "";
+}
+
+/** Save a Client ID after checking its format. */
+export function saveClientId(storage, id) {
+  if (!isValidClientId(id)) throw new AuthError(CLIENT_ID_HELP);
+  storage.setItem(CLIENT_ID_KEY, String(id).trim());
+}
+
+/** "Change app": forget the saved Client ID and its sign-in token. */
+export function forgetApp(storage) {
+  storage.removeItem(CLIENT_ID_KEY);
+  storage.removeItem(TOKEN_KEY);
+}
 
 function base64url(bytes) {
   let s = "";
@@ -88,12 +116,26 @@ export class Auth {
     try {
       data = text ? JSON.parse(text) : {};
     } catch {}
-    if (resp.status !== 200) {
-      throw new AuthError(
-        `Token request failed (${resp.status}): ${data.error_description || data.error || text.slice(0, 200)}`
+    if (resp.status !== 200) throw new AuthError(this.tokenErrorMessage(resp.status, data, text));
+    return data;
+  }
+
+  /** A plain explanation for a failed token request. */
+  tokenErrorMessage(status, data, text) {
+    const detail = data.error_description || data.error || text.slice(0, 200);
+    if (/redirect.?uri/i.test(detail)) {
+      return (
+        `Spotify rejected the Redirect URI (${detail}). In your app's settings in the Spotify Developer Dashboard, ` +
+        `add exactly ${this.redirectUri} (including the trailing /), save, then sign in again.`
       );
     }
-    return data;
+    if (data.error === "invalid_client") {
+      return (
+        `Spotify doesn't recognise this Client ID (${detail}). Check it on your app's Settings page, ` +
+        `then click Change app and paste it again.`
+      );
+    }
+    return `Token request failed (${status}): ${detail}`;
   }
 
   _store(data, previous) {

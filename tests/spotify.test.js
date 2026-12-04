@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SpotifyClient, SpotifyError, pickMatch } from "../docs/js/spotify.js";
+import { NotAllowlistedError, SpotifyClient, SpotifyError, notAllowlistedMessage, pickMatch } from "../docs/js/spotify.js";
 import { FakeAuth, fakeFetch, uri } from "./helpers.js";
 
 function make(responses, opts = {}) {
@@ -107,8 +107,26 @@ test("refreshes the token once on 401", async () => {
 });
 
 test("surfaces Spotify's error message", async () => {
-  const { client } = make([[403, { error: { status: 403, message: "Forbidden" } }]]);
-  await assert.rejects(client.createPlaylist("x", false), /403.*Forbidden/);
+  const { client } = make([[400, { error: { status: 400, message: "Invalid base62 id" } }]]);
+  await assert.rejects(client.createPlaylist("x", false), /400.*Invalid base62 id/);
+});
+
+test("403 explains the User Management allowlist, keeping Spotify's message", async () => {
+  const { client, fetch } = make([[403, { error: { status: 403, message: "User not registered in the Developer Dashboard" } }]]);
+  await assert.rejects(client.request("GET", "/me"), (e) => {
+    assert.ok(e instanceof NotAllowlistedError && e instanceof SpotifyError);
+    assert.match(e.message, /403: User not registered in the Developer Dashboard/);
+    assert.match(e.message, /isn't on your app's allowlist/);
+    assert.match(e.message, /User Management/);
+    return true;
+  });
+  assert.equal(fetch.calls.length, 1); // not retried
+});
+
+test("403 with no body still gets the allowlist explanation", async () => {
+  const { client } = make([[403, null]]);
+  await assert.rejects(client.addItems("p1", [uri(1)]), NotAllowlistedError);
+  assert.equal(notAllowlistedMessage("").startsWith("Spotify refused access (403)."), true);
 });
 
 const track = (u, name, artists, album = "") => ({ uri: u, name, artists: artists.map((a) => ({ name: a })), album: { name: album } });

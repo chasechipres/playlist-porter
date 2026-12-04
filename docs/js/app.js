@@ -1,12 +1,22 @@
 // Page wiring: sign-in, file selection, import, report download.
 
-import { Auth, authorizeUrl, challengeFor, makeState, makeVerifier } from "./auth.js";
+import {
+  Auth,
+  CLIENT_ID_HELP,
+  authorizeUrl,
+  challengeFor,
+  forgetApp,
+  isValidClientId,
+  loadClientId,
+  makeState,
+  makeVerifier,
+  saveClientId,
+} from "./auth.js";
 import { firstArtist, readRows } from "./csv.js";
 import { camelot } from "./flow.js";
 import { importCsv, playlistName, playlistsByName, reportCsv } from "./importer.js";
 import { SpotifyClient } from "./spotify.js";
 
-const CLIENT_ID_KEY = "playlist-porter:client-id";
 const PKCE_KEY = "playlist-porter:pkce";
 
 const $ = (id) => document.getElementById(id);
@@ -29,9 +39,16 @@ function store(storage) {
 const local = store(window.localStorage);
 const session = store(window.sessionStorage);
 
+/** Auth for the saved Client ID, or null until a valid one has been saved. */
 function auth() {
-  const clientId = $("client-id").value.trim();
+  const clientId = loadClientId(local);
   return clientId ? new Auth({ clientId, redirectUri, storage: local }) : null;
+}
+
+/** A plain error in step 1 (sign-in problems), or clear it with "". */
+function authMessage(text) {
+  $("auth-message").textContent = text;
+  $("auth-message").hidden = !text;
 }
 
 function log(text, { url, error } = {}) {
@@ -61,10 +78,18 @@ function render() {
       ? "Sign in again to let the page find your existing playlists"
       : "Not signed in";
   $("auth-status").classList.toggle("ok", signedIn);
+  $("setup").hidden = !!a;
+  $("connected").hidden = !a;
+  $("app-id").textContent = a ? `…${a.clientId.slice(-6)}` : "";
   $("sign-in").hidden = signedIn;
   $("sign-out").hidden = !signedIn;
   $("sign-in").disabled = !a || running;
-  $("client-id").disabled = running;
+  $("sign-in-help").hidden = signedIn;
+  $("change-app").disabled = running;
+  const typed = $("client-id").value.trim();
+  $("save-client-id").disabled = !isValidClientId(typed);
+  $("client-id-error").textContent = CLIENT_ID_HELP;
+  $("client-id-error").hidden = !typed || isValidClientId(typed);
   const usable = files.filter((f) => !f.error);
   $("import").disabled = running || !signedIn || !usable.length;
   $("import").textContent = usable.length > 1 ? `Import ${usable.length} playlists` : "Import";
@@ -111,16 +136,41 @@ async function handleRedirect() {
   history.replaceState(null, "", redirectUri); // don't leave the code in the address bar
   const saved = JSON.parse(session.getItem(PKCE_KEY) || "null");
   session.removeItem(PKCE_KEY);
-  if (params.has("error")) return log(`Spotify sign-in was cancelled or denied: ${params.get("error")}`, { error: true });
-  if (!saved || saved.state !== params.get("state")) return log("Sign-in state mismatch. Please sign in again.", { error: true });
-  $("client-id").value = saved.clientId;
-  local.setItem(CLIENT_ID_KEY, saved.clientId);
+  if (params.get("error") === "access_denied") return authMessage("Sign-in was cancelled on Spotify's page. Click Sign in with Spotify to try again.");
+  if (params.has("error")) return authMessage(`Spotify sign-in failed: ${params.get("error")}`);
+  if (!saved || saved.state !== params.get("state")) return authMessage("Sign-in state mismatch. Please sign in again.");
+  if (!isValidClientId(saved.clientId)) return;
+  saveClientId(local, saved.clientId);
+  const a = auth();
   try {
-    await auth().exchangeCode(params.get("code"), saved.verifier);
+    await a.exchangeCode(params.get("code"), saved.verifier);
+    // Check access straight away, so an allowlist problem shows up now rather
+    // than half-way through an import.
+    await new SpotifyClient(a).request("GET", "/me");
     log("Signed in to Spotify.");
   } catch (e) {
-    log(e.message, { error: true });
+    authMessage(e.message);
   }
+}
+
+function useTypedClientId() {
+  const typed = $("client-id").value.trim();
+  if (!isValidClientId(typed)) return render();
+  saveClientId(local, typed);
+  $("client-id").value = "";
+  authMessage("");
+  render();
+}
+
+function changeApp() {
+  if (running) return;
+  const previous = loadClientId(local);
+  forgetApp(local);
+  $("client-id").value = previous; // ready to correct, or replace
+  authMessage("");
+  render();
+  $("client-id").focus();
+  $("client-id").select();
 }
 
 async function selectFiles(list) {
@@ -212,6 +262,7 @@ async function runImport() {
 }
 
 $("redirect-uri").textContent = redirectUri;
+document.querySelectorAll(".redirect-uri-inline").forEach((el) => (el.textContent = redirectUri));
 $("copy-redirect").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(redirectUri);
@@ -219,14 +270,16 @@ $("copy-redirect").addEventListener("click", async () => {
     setTimeout(() => ($("copy-redirect").textContent = "Copy"), 1500);
   } catch {}
 });
-$("client-id").value = local.getItem(CLIENT_ID_KEY) || "";
-$("client-id").addEventListener("input", () => {
-  local.setItem(CLIENT_ID_KEY, $("client-id").value.trim());
-  render();
+$("client-id").addEventListener("input", render);
+$("client-id").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") useTypedClientId();
 });
+$("save-client-id").addEventListener("click", useTypedClientId);
+$("change-app").addEventListener("click", changeApp);
 $("sign-in").addEventListener("click", signIn);
 $("sign-out").addEventListener("click", () => {
   auth()?.signOut();
+  authMessage("");
   render();
 });
 $("files").addEventListener("change", (e) => selectFiles(e.target.files));
