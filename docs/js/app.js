@@ -13,6 +13,7 @@ import {
   saveClientId,
 } from "./auth.js";
 import { firstArtist, readRows } from "./csv.js";
+import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
 import { camelot } from "./flow.js";
 import { importCsv, playlistName, playlistsByName, reportCsv } from "./importer.js";
 import { SpotifyClient } from "./spotify.js";
@@ -96,6 +97,12 @@ function render() {
   const flow = $("flow").checked;
   $("flow").disabled = running;
   $("flow-help").hidden = !flow;
+  const summary = summarize(usable.map((f) => f.rows));
+  $("summary").textContent = summaryText(summary);
+  $("summary").hidden = !files.length;
+  const warning = audioFeaturesWarning(summary, flow);
+  $("audio-warning").textContent = warning;
+  $("audio-warning").hidden = !warning;
   for (const f of files) {
     if (!f.start) continue;
     f.start.hidden = !flow;
@@ -174,11 +181,9 @@ function changeApp() {
 }
 
 async function selectFiles(list) {
-  // For a folder, only take CSVs directly inside it, not in subfolders.
-  const topLevel = (f) => !f.webkitRelativePath || f.webkitRelativePath.split("/").length === 2;
-  const csvs = [...list]
-    .filter((f) => /\.csv$/i.test(f.name) && topLevel(f))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  if (running) return;
+  const { csvs, errors } = await collectCsvs([...list]);
+  for (const e of errors) log(`${e.name}: ${e.message}`, { error: true });
   files = await Promise.all(
     csvs.map(async (file) => {
       try {
@@ -190,7 +195,7 @@ async function selectFiles(list) {
   );
   const ul = $("file-list");
   ul.replaceChildren();
-  if (!files.length && list.length) log("No .csv files in that selection.", { error: true });
+  if (!files.length && list.length && !errors.length) log("No .csv or .zip files in that selection.", { error: true });
   for (const f of files) {
     const li = document.createElement("li");
     const name = document.createElement("span");
@@ -284,6 +289,21 @@ $("sign-out").addEventListener("click", () => {
 });
 $("files").addEventListener("change", (e) => selectFiles(e.target.files));
 $("folder").addEventListener("change", (e) => selectFiles(e.target.files));
+// One drop zone for CSVs and Exportify's zip.
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  drop.classList.add("over");
+});
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => {
+  e.preventDefault();
+  drop.classList.remove("over");
+  selectFiles(e.dataTransfer.files);
+});
+// A file dropped beside the zone would otherwise open in the tab and lose the page.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
 $("import").addEventListener("click", runImport);
 $("flow").addEventListener("change", render);
 window.addEventListener("beforeunload", (e) => {

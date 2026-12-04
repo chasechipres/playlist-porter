@@ -15,13 +15,23 @@ playlist-porter only imports. To get CSVs of your playlists, use [Exportify](htt
 - **Genres**, from each artist's Spotify profile
 - **Audio features**: Danceability, Energy, Valence (how happy a track sounds), Tempo, Key, Loudness and more
 
+Step 2 of the page walks you through it, with an **Open Exportify** button:
+
+1. On [exportify.net](https://exportify.net), click **Get Started** and sign in with Spotify. Exportify uses its own Spotify app, so this doesn't need yours.
+2. Click **Export All** to download every playlist as one zip (`spotify_playlists.zip`), or click **Export** next to a playlist to download just that one as a CSV.
+3. Drop the zip or the CSVs onto playlist-porter's drop zone (or use **Choose files**). The zip is unzipped in your browser, and nothing is uploaded.
+
+Exportify has no settings: audio features are always included when Spotify returns them. After the files load, the page shows a summary such as `11 playlists, 1,240 tracks, 96% with BPM and key`. If **Flow order** is ticked and the files have no Tempo, Key or Mode values, the page warns you. Those columns are missing if a CSV came from another tool, and blank if Spotify didn't return audio features for that export. Export again from Exportify; if they're still blank, untick Flow order.
+
+Exportify names each file after its playlist with spaces replaced by underscores (`Road Trip` becomes `Road_Trip.csv`), and playlist-porter names playlists after the file. Rename the CSVs first if you want the original names.
+
 These columns let you re-sort a library by mood, not just by artist. For example, use Genres to pick a family (trap, R&B/pop, hyperpop…), then Valence and Energy to split hype tracks from moody ones, song by song. Do the sorting with a spreadsheet, a script or an AI chat, save each group as its own CSV, then import them all with playlist-porter.
 
 **Why playlist-porter can't export these itself:** Spotify closed its audio-features endpoint to new developer apps in November 2024. In February 2026 it also removed the bulk artist lookup that genres come from for development-mode apps. Exportify still calls both, through its own long-standing app that every Exportify user signs in to. Your own new app (see below) can't make those calls. Exportify's access is up to Spotify and could end at any time. playlist-porter doesn't depend on it, because importing only needs the `Track URI` column.
 
 ## Features
 
-- One CSV becomes one playlist, named after the file. Pick several files, or a whole folder.
+- One CSV becomes one playlist, named after the file. Drop Exportify's **Export All** zip, several CSVs, or pick a whole folder.
 - **Updates instead of duplicating**: if you already own a playlist with the same name, its tracks are replaced with the CSV's. Re-import a fresh export and new songs slot into the playlist you already have. A new playlist is created only when no name matches.
 - New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
@@ -74,7 +84,7 @@ The page checks that the Client ID looks right (32 characters, 0–9 and a–f) 
 
 1. Open https://chasechipres.github.io/playlist-porter/.
 2. Set up your app the first time (see above), then click **Sign in with Spotify**. Approve the request, and Spotify sends you back to the page.
-3. Choose CSV files or a folder. The page lists each playlist it will import and how many rows it has.
+3. Export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. It shows a summary and lists each playlist it will import with its row count.
 4. Tick **Make new playlists public** if you want that. Tick **Flow order** to sequence tracks like a DJ set, and pick a starting track for each playlist.
 5. Click **Import** and keep the tab open until it finishes. Each created or updated playlist gets an **Open** link. If any rows were skipped, a **Download skipped-rows report** link appears.
 
@@ -142,6 +152,7 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **Rate limits**: on a `429` the page waits for the `Retry-After` time and retries, up to 8 times per request. If Spotify asks for a wait longer than 10 minutes, it stops with an error instead of hanging.
 - **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result shares an artist with the CSV, which avoids wrong matches but can miss some songs. Missed rows appear in the report.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
+- **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.
 - **Failures part-way through**: playlists already created or updated stay as they are. An update that stops mid-way can leave a playlist with only some of its tracks; re-running the import replaces them again, without creating duplicates.
 
 ## Development
@@ -156,6 +167,8 @@ docs/
   js/csv.js        CSV parsing
   js/auth.js       PKCE sign-in and token refresh
   js/spotify.js    API calls, retry, search matching
+  js/zip.js        in-browser zip reading (DecompressionStream)
+  js/files.js      CSV/zip selection, summary, audio-features warning
   js/flow.js       Camelot keys and flow ordering
   js/importer.js   rows -> playlists (create or replace), batching, parts, report
   js/app.js        page wiring
