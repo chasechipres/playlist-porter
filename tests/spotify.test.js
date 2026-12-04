@@ -133,7 +133,7 @@ const track = (u, name, artists, album = "") => ({ uri: u, name, artists: artist
 
 test("search uses field filters and limit 10", async () => {
   const { client, fetch } = make([[200, { tracks: { items: [track(uri(1), "Song", ["Band"])] } }]]);
-  assert.equal(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), uri(1));
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(1), name: "Song", artists: "Band" });
   const url = new URL(fetch.calls[0].url);
   assert.equal(url.searchParams.get("q"), 'track:"Song" artist:"Band"');
   assert.equal(url.searchParams.get("limit"), "10");
@@ -145,7 +145,7 @@ test("search falls back to a plain query", async () => {
     [200, { tracks: { items: [] } }],
     [200, { tracks: { items: [track(uri(2), "Song", ["Band"])] } }],
   ]);
-  assert.equal(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), uri(2));
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(2), name: "Song", artists: "Band" });
   assert.equal(new URL(fetch.calls[1].url).searchParams.get("q"), "Song Band");
 });
 
@@ -164,4 +164,38 @@ test("pickMatch handles artist names containing commas", () => {
 test("pickMatch without an artist needs an exact name", () => {
   const cands = [track(uri(1), "Song (Remix)", ["A"]), track(uri(2), "song", ["B"])];
   assert.equal(pickMatch(cands, "Song", "", ""), uri(2));
+});
+
+test("playlistItems pages through items, reading item or track, dates and local files", async () => {
+  const { client, fetch } = make([
+    [200, { items: [
+      { added_at: "2026-11-01T10:00:00Z", item: { uri: uri(1) } },
+      { added_at: null, track: { uri: uri(2) } },
+    ], next: "more" }],
+    [200, { items: [
+      { added_at: "2026-11-02T10:00:00Z", is_local: true, item: { uri: "spotify:local:a:b:c:1" } },
+      { added_at: "2026-11-03T10:00:00Z", item: null },
+    ], next: null }],
+  ]);
+  assert.deepEqual(await client.playlistItems("p1"), [
+    { uri: uri(1), addedAt: Date.UTC(2026, 10, 1, 10), local: false },
+    { uri: uri(2), addedAt: null, local: false },
+    { uri: "spotify:local:a:b:c:1", addedAt: Date.UTC(2026, 10, 2, 10), local: true },
+    { uri: null, addedAt: Date.UTC(2026, 10, 3, 10), local: false },
+  ]);
+  const urls = fetch.calls.map((c) => new URL(c.url));
+  assert.deepEqual(urls.map((u) => [u.pathname, u.searchParams.get("limit"), u.searchParams.get("offset")]), [
+    ["/v1/playlists/p1/items", "50", "0"],
+    ["/v1/playlists/p1/items", "50", "2"],
+  ]);
+  assert.ok(fetch.calls.every((c) => c.method === "GET"));
+});
+
+test("search returns the matched track's name and artists, for the review", async () => {
+  const { client } = make([[200, { tracks: { items: [track(uri(3), "Song (Live)", ["Band", "Guest"])] } }]]);
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), {
+    uri: uri(3),
+    name: "Song (Live)",
+    artists: "Band, Guest",
+  });
 });

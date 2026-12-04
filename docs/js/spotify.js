@@ -123,16 +123,41 @@ export class SpotifyClient {
       : [`track:"${clean(name)}"`];
     for (const q of queries) {
       const result = await this.request("GET", "/search", { params: { q, type: "track", limit: SEARCH_LIMIT } });
-      const uri = pickMatch(result?.tracks?.items ?? [], name, artists, album);
-      if (uri) return uri;
+      const hit = pickTrack(result?.tracks?.items ?? [], name, artists, album);
+      if (hit) {
+        const names = (hit.artists ?? []).map((a) => a?.name).filter(Boolean);
+        return { uri: hit.uri, name: hit.name ?? "", artists: names.join(", ") };
+      }
     }
     return null;
   }
+
+  /** A playlist's items as {uri, addedAt (ms or null), local}, in order. */
+  async playlistItems(playlistId) {
+    const out = [];
+    for (let offset = 0; ; ) {
+      const page = await this.request("GET", `/playlists/${playlistId}/items`, { params: { limit: 50, offset } });
+      const items = page?.items ?? [];
+      for (const e of items) {
+        // The 2026 API calls the track "item"; older responses call it "track".
+        const uri = (e?.item ?? e?.track)?.uri ?? null;
+        const addedAt = Date.parse(e?.added_at ?? "");
+        out.push({ uri, addedAt: Number.isFinite(addedAt) ? addedAt : null, local: !!e?.is_local || !!uri?.startsWith("spotify:local:") });
+      }
+      if (!page?.next || !items.length) return out;
+      offset += items.length;
+    }
+  }
+}
+
+/** The URI of the best search result (see pickTrack), or null. */
+export function pickMatch(candidates, name, artists, album) {
+  return pickTrack(candidates, name, artists, album)?.uri ?? null;
 }
 
 /** Accept a result only if an artist matches (or, with no artist, the name matches
  *  exactly). Among accepted results, prefer one from the same album. */
-export function pickMatch(candidates, name, artists, album) {
+export function pickTrack(candidates, name, artists, album) {
   const lower = (s) => (s ?? "").toLowerCase();
   const artistsLc = lower(artists);
   const accepted = candidates.filter((c) => {
@@ -143,7 +168,7 @@ export function pickMatch(candidates, name, artists, album) {
   if (!accepted.length) return null;
   if (album) {
     const same = accepted.find((c) => lower(c.album?.name) === lower(album));
-    if (same) return same.uri;
+    if (same) return same;
   }
-  return accepted[0].uri;
+  return accepted[0];
 }
