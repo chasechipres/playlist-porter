@@ -51,20 +51,34 @@
     </section>
 
     <section aria-labelledby="s2">
-      <h2 id="s2"><span class="num">2</span> Choose CSV files</h2>
-      <p>One CSV becomes one playlist, named after the file. Exportify CSVs work as-is; a file needs a <code>Track URI</code> or <code>Track Name</code> column.</p>
-      <div class="row">
-        <label class="file-btn">Choose files<input id="files" type="file" accept=".csv,text/csv" multiple></label>
-        <label class="file-btn">Choose a folder<input id="folder" type="file" webkitdirectory></label>
+      <h2 id="s2"><span class="num">2</span> Get your playlists from Exportify</h2>
+      <p><a href="https://exportify.net" target="_blank" rel="noopener">Exportify</a> exports your Spotify playlists as CSV files, including the BPM, key and energy that Flow order uses. It runs through its own Spotify app, so it doesn't need yours.</p>
+      <div class="exportify">
+        <a class="button" href="https://exportify.net" target="_blank" rel="noopener">Open Exportify</a>
+        <ol class="steps">
+          <li>On Exportify, click <strong>Get Started</strong> and sign in with Spotify.</li>
+          <li>Click <strong>Export All</strong> to download every playlist as one zip (<code>spotify_playlists.zip</code>), or click <strong>Export</strong> next to a playlist for just that one.</li>
+          <li>Drop the zip or the CSV files below. Audio features (Tempo, Key, Mode, Energy) are included automatically: there's nothing to turn on.</li>
+        </ol>
       </div>
+      <div id="drop" class="drop">
+        <p>Drop Exportify's zip or CSV files here</p>
+        <div class="row">
+          <label class="file-btn">Choose files<input id="files" type="file" accept=".csv,.zip,text/csv,application/zip" multiple></label>
+          <label class="file-btn">Choose a folder<input id="folder" type="file" webkitdirectory></label>
+        </div>
+      </div>
+      <p class="hint">One CSV becomes one playlist. Its name starts as the file name with underscores turned into spaces, and you can edit it below. Any CSV with a <code>Track URI</code> or <code>Track Name</code> column works too.</p>
+      <p id="summary" class="summary" aria-live="polite" hidden></p>
       <ul id="file-list" class="file-list"></ul>
     </section>
 
     <section aria-labelledby="s3">
       <h2 id="s3"><span class="num">3</span> Import</h2>
-      <p>If you already own a playlist with the same name, its tracks are replaced with the CSV's. Otherwise a new playlist is created.</p>
+      <p>Each file shows above whether it will update one of your playlists (underscores and spaces count as the same, so <code>Road_Trip.csv</code> updates “Road Trip”) or create a new one under the name you've set. Updating replaces the playlist's tracks with the CSV's.</p>
       <label class="check"><input id="public" type="checkbox"> Make new playlists public (default: private)</label>
       <label class="check"><input id="flow" type="checkbox"> Flow order: sequence tracks like a DJ set (uses Exportify's Key, Mode, Tempo and Energy columns)</label>
+      <p id="audio-warning" class="warning" role="status" hidden></p>
       <p id="flow-help" class="hint" hidden>Pick a starting track for each playlist above. Each next track is in a compatible key and within about 6% BPM, and Energy rises over the first 70% of the set then eases off. Tracks without tempo or key go at the end.</p>
       <div class="row">
         <button type="button" id="import" disabled>Import</button>
