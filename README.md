@@ -29,10 +29,13 @@ Exportify names each file after its playlist with spaces replaced by underscores
 
 These columns let you re-sort a library by mood, not just by artist. For example, use Genres to pick a family (trap, R&B/pop, hyperpop…), then Valence and Energy to split hype tracks from moody ones, song by song. Do the sorting with a spreadsheet, a script or an AI chat, save each group as its own CSV, then import them all with playlist-porter.
 
+The page suggests this between exporting and loading: give a CSV to an AI chat to split a big playlist into smaller ones, sort it, or regroup it by mood, then come back with the results. Keep the `Track URI` column so every track is added exactly, without a name search.
+
 **Why playlist-porter can't export these itself:** Spotify closed its audio-features endpoint to new developer apps in November 2024. In February 2026 it also removed the bulk artist lookup that genres come from for development-mode apps. Exportify still calls both, through its own long-standing app that every Exportify user signs in to. Your own new app (see below) can't make those calls. Exportify's access is up to Spotify and could end at any time. playlist-porter doesn't depend on it, because importing only needs the `Track URI` column.
 
 ## Features
 
+- **No track limits of its own.** Free plans on other playlist-transfer sites cap you at a few hundred songs. The only limit here is Spotify's 10,000 tracks per playlist, and bigger CSVs are split into parts (see below).
 - One CSV becomes one playlist. Its name starts as the file name with underscores as spaces, and you can edit it. Drop Exportify's **Export All** zip, several CSVs, or pick a whole folder.
 - **Updates instead of duplicating**: if you already own a playlist with a matching name (underscores and spaces count as the same), it's updated rather than duplicated. A new playlist is created only when no name matches.
 - **Safe updates**: by default, songs you added to that playlist in Spotify after the export are kept, after the CSV's tracks. You can choose to replace its tracks with exactly the CSV's instead. See [Updating existing playlists](#updating-existing-playlists).
