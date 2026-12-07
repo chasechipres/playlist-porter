@@ -65,6 +65,7 @@ h3 { font-size: 1.0625rem; font-weight: 600; margin: 0 0 10px; letter-spacing: -
 .logo { width: 36px; height: 36px; flex: none; }
 h1 { font-size: var(--fs-title); font-weight: 700; line-height: 1.1; margin: 0; letter-spacing: -0.035em; }
 .lede { color: var(--muted); margin: 14px 0 0; max-width: 34em; }
+.lede-note { color: var(--muted); font-size: var(--fs-small); margin: 10px 0 0; max-width: 40em; }
 .icon-btn {
   margin-left: auto; width: 38px; height: 38px; padding: 0; border-radius: 50%;
   display: grid; place-items: center;
@@ -177,6 +178,8 @@ fieldset.mode legend { font-weight: 600; font-size: var(--fs-small); padding: 0;
 .hint { color: var(--muted); font-size: var(--fs-small); }
 .summary { font-family: var(--font-display); font-weight: 600; font-size: 1.0625rem; letter-spacing: -0.01em; }
 .note { background: var(--surface); border-radius: 10px; padding: 12px 14px; font-size: var(--fs-small); }
+.aside { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; font-size: var(--fs-small); color: var(--muted); }
+.aside strong { color: var(--text); font-weight: 600; }
 .warning { border-left: 3px solid var(--error); padding: 4px 0 4px 12px; font-size: var(--fs-small); }
 .field-error { color: var(--error); font-size: var(--fs-small); margin: 8px 0 0; }
 .steps { padding-left: 20px; margin: 0 0 12px; }
