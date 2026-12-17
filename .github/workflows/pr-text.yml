@@ -1,0 +1,34 @@
+name: pr-text
+
+# Keeps Claude attribution out of what lands on main: the PR title and description (a squash merge uses them
+# as the commit on main), and every commit on the PR branch (message, author and committer). Same rules as
+# the commit-msg hook in .githooks/.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  no-attribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the title and description
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$TITLE" "$BODY" > "$RUNNER_TEMP/pr.txt" && sh .githooks/no-attribution "$RUNNER_TEMP/pr.txt"
+
+  commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check every commit on the branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: sh .githooks/check-commits "$BASE" "$HEAD"

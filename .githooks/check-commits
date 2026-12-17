@@ -1,0 +1,25 @@
+#!/bin/sh
+# Checks every commit in BASE..HEAD for Claude attribution: the message (same patterns as no-attribution)
+# and an Anthropic noreply author or committer. Usage: check-commits BASE HEAD. Used by the pr-text workflow;
+# run it locally with: sh .githooks/check-commits origin/main HEAD
+dir=$(dirname "$0")
+bad=0
+for c in $(git rev-list "$1..$2"); do
+  short=$(git rev-parse --short "$c")
+  if git log -1 --format='%ae%n%ce' "$c" | grep -qi 'noreply@anthropic\.com'; then
+    echo "$short: author or committer is $(git log -1 --format='%an <%ae> / %cn <%ce>' "$c")"
+    bad=1
+  fi
+  git log -1 --format=%B "$c" > "${TMPDIR:-/tmp}/commit-msg-$short"
+  if ! sh "$dir/no-attribution" "${TMPDIR:-/tmp}/commit-msg-$short" > /dev/null; then
+    echo "$short: message has Claude attribution:"
+    sh "$dir/no-attribution" "${TMPDIR:-/tmp}/commit-msg-$short" | sed 's/^/    /' | grep -v 'remove it'
+    bad=1
+  fi
+  rm -f "${TMPDIR:-/tmp}/commit-msg-$short"
+done
+if [ "$bad" = 1 ]; then
+  echo "Rewrite these commits without attribution (git rebase -i, then reword or amend --reset-author)."
+  exit 1
+fi
+echo "No Claude attribution in $(git rev-list --count "$1..$2") commit(s)."
