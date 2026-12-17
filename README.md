@@ -17,7 +17,7 @@ playlist-porter only imports. To get CSVs of your playlists, use [Exportify](htt
 - **Genres**, from each artist's Spotify profile
 - **Audio features**: Danceability, Energy, Valence (how happy a track sounds), Tempo, Key, Loudness and more
 
-Step 1 (**Load**) of the page has an **Open Exportify** button, with these steps under **How does this work?**:
+Step 1 (**Load**) of the page starts with an **Open Exportify** button, with these steps under **How does this work?**:
 
 1. On [exportify.net](https://exportify.net), click **Get Started** and sign in with Spotify. Exportify uses its own Spotify app, so this doesn't need yours.
 2. Click **Export All** to download every playlist as one zip (`spotify_playlists.zip`), or click **Export** next to a playlist to download just that one as a CSV.

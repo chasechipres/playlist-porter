@@ -199,6 +199,8 @@ details.how p:last-child { margin-bottom: 0; }
 }
 .drop p { margin: 0 0 6px; color: var(--muted); font-size: var(--fs-small); }
 .drop .row { justify-content: center; margin-bottom: 0; }
+.try { margin-top: 12px; }
+.try .hint { margin: 0; }
 .drop.over { border-color: var(--accent); background: var(--accent-soft); }
 
 /* Step 2: flow settings and files */

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>playlist-porter</title>
+  <title>playlist-porter · Import CSV playlists into Spotify</title>
   <meta name="description" content="Import CSV playlists into Spotify, ordered like a DJ set if you like. Runs entirely in your browser.">
   <meta name="theme-color" content="#121212">
   <script>
@@ -45,6 +45,8 @@
       </figure>
     </header>
 
+    <noscript><p class="warning">playlist-porter runs entirely in your browser, so it needs JavaScript turned on.</p></noscript>
+
     <nav class="stepper" aria-label="Progress">
       <ol>
         <li><button type="button" data-goto="1"><span class="bar"></span>Load</button></li>
@@ -56,18 +58,18 @@
     <section id="step-load" class="step" data-step="1" aria-labelledby="s1">
       <h2 id="s1"><button type="button" class="step-head" data-goto="1"><span class="num">1</span> Load <span class="step-line" id="load-line"></span></button></h2>
       <div class="step-body"><div class="step-inner">
-        <p>Export your playlists with Exportify.</p>
+        <p>Export your playlists with Exportify, then drop the zip or CSVs below.</p>
+        <div class="row"><a class="button" href="https://exportify.net" target="_blank" rel="noopener">Open Exportify</a></div>
         <p class="aside"><strong>Optional: work on it with AI first.</strong> Give a CSV to an AI chat to split a big playlist into smaller ones, sort it or regroup it by mood. Keep the <code>Track URI</code> column, save the results as CSVs, then come back here.</p>
-        <p>Drop the zip or CSVs here.</p>
         <div id="drop" class="drop">
-          <p>Drop files here</p>
+          <p>Drop Exportify's zip or your CSVs here</p>
           <div class="row">
             <label class="file-btn">Choose files<input id="files" type="file" accept=".csv,.zip,text/csv,application/zip" multiple></label>
             <label class="file-btn">Choose a folder<input id="folder" type="file" webkitdirectory></label>
           </div>
         </div>
-        <div class="row">
-          <a class="button" href="https://exportify.net" target="_blank" rel="noopener">Open Exportify</a>
+        <div class="row try">
+          <span class="hint">No files yet?</span>
           <button type="button" id="sample" class="secondary">See an example</button>
         </div>
         <p id="load-errors" class="field-error" role="alert" hidden></p>
@@ -199,7 +201,7 @@
     </section>
 
     <footer>
-      <p>Open source (MIT) · <a href="https://github.com/chasechipres/playlist-porter">GitHub</a> · Not affiliated with Spotify.</p>
+      <p>Open source (MIT) · <a href="https://github.com/chasechipres/playlist-porter">Code and docs on GitHub</a> · Not affiliated with Spotify.</p>
     </footer>
   </main>
   <script type="module" src="js/app.js"></script>
