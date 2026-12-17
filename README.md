@@ -6,7 +6,7 @@ Import playlists from CSV files into Spotify, with no limit on how many playlist
 
 It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates or updates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
 
-You can try it before setting anything up: click **See an example** to load a demo playlist in flow order, or load your own files and preview each playlist's track order, all without an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
+You can try the whole thing before setting anything up: click **See an example** to load a demo playlist in flow order, then run a **demo import** into a pretend Spotify that lives in the page, from review to results. You can also load your own files and preview each playlist's track order. None of this needs an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
 
 Not affiliated with or endorsed by Spotify.
 
@@ -44,7 +44,8 @@ The page suggests this between exporting and loading: give a CSV to an AI chat t
 - New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
 - Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)). The preview draws the set's energy as a small curve and colours each track by its key, so the ordering shows at a glance.
-- **See an example**: a bundled demo playlist (`docs/sample/Sunset_Drive.csv`, made-up tracks with tempo, key, mode and energy) loads in flow order, so you can see the preview before going to Exportify. It's preview only: it can't be imported.
+- **See an example**: a bundled demo playlist (`docs/sample/Sunset_Drive.csv`, made-up tracks with tempo, key, mode and energy) loads in flow order, so you can see the preview before going to Exportify.
+- **Demo import**: with the example loaded, **Import** becomes **Run a demo import**. It runs the real import code against a pretend Spotify inside the page (`docs/js/demo.js`): the review, **Finish the demo**, and a results screen. Nothing is sent to Spotify and no account is needed. Each made-up track "matches" itself by name search, so the review shows what name matching looks like, and running it twice shows an update instead of a new playlist.
 - Adds tracks in batches of 100 and retries on rate limits (`429` + `Retry-After`).
 - Splits playlists over Spotify's 10,000-track cap into `Name (Part 1 of N)`, `Name (Part 2 of N)`, ….
 - Skips `spotify:local:` files, unrecognised URIs and rows with no search match, and offers a downloadable report listing them.
@@ -101,7 +102,7 @@ The page checks that the Client ID looks right (32 characters, 0–9 and a–f) 
 
 The page has three steps, **Load**, **Check** and **Import**, with a slim progress bar at the top. One step is open at a time. A finished step collapses to one line, such as `11 playlists loaded · Change`: click it, or its part of the progress bar, to reopen it. Details sit behind small **How does this work?** toggles.
 
-1. Open https://chasechipres.github.io/playlist-porter/. To look around first, click **See an example**.
+1. Open https://chasechipres.github.io/playlist-porter/. To look around first, click **See an example**, then **Continue** and **Run a demo import** to walk through the whole flow without Spotify.
 2. **Load**: export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet. The page moves on to **Check**.
 3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count (and, once you're signed in, the cover of the playlist it will update). Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
 4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with the energy curve, key colours, and each track's Camelot key and BPM. Click **Continue**.
@@ -216,6 +217,7 @@ docs/
   js/names.js      default names from file names, matching to existing playlists
   js/importer.js   rows -> plan (create, or update keeping or replacing) -> write; batching, parts, report
   js/viz.js        key colours, the energy curve, cover thumbnails and generated tiles
+  js/demo.js       the pretend Spotify behind the example's demo import
   js/app.js        page wiring: steps, preview, sign-in, review, results
 tests/             node:test suites with a fake fetch; they never call Spotify
 ```
