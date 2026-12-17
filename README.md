@@ -1,14 +1,47 @@
 # playlist-porter
 
-Import playlists from CSV files into Spotify, with no limit on how many playlists or tracks you import.
+[![CI](https://github.com/chasechipres/playlist-porter/actions/workflows/test.yml/badge.svg)](https://github.com/chasechipres/playlist-porter/actions/workflows/test.yml)
 
-**Use it here: https://chasechipres.github.io/playlist-porter/**
+**Move playlists into Spotify from CSV files, with no track limits, and optionally re-sequence each one like a DJ set.** One static page: no server, no sign-up, and your files never leave your browser.
+
+**[Open playlist-porter](https://chasechipres.github.io/playlist-porter/)**, or click **See an example** there to try it without an account.
+
+<p align="center"><img src="media/hero-dark.png" width="680" alt="The playlist-porter page: its logo, the tagline, and an energy curve that builds, peaks and eases off, with each track's dot coloured by its musical key."></p>
 
 It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates or updates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
 
 You can try the whole thing before setting anything up: click **See an example** to load a demo playlist in flow order, then run a **demo import** into a pretend Spotify that lives in the page, from review to results. You can also load your own files and preview each playlist's track order. None of this needs an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
 
 Not affiliated with or endorsed by Spotify.
+
+## Highlights
+
+- **No limits of its own.** Free tiers of playlist-transfer sites stop at a few hundred songs. Here the only cap is Spotify's 10,000 tracks per playlist, and bigger CSVs are split into parts.
+- **Private by design.** CSVs are read in the browser, the zip from Exportify is unzipped in the browser, and the page talks only to Spotify. No analytics, no backend.
+- **Bring your own Spotify app.** Sign-in uses OAuth Authorization Code with PKCE, so there's no client secret to paste or leak. The page walks you through the two-minute setup.
+- **Flow order.** Re-sequences a playlist like a DJ set: each next track is in a compatible key on the Camelot wheel and within about 6% BPM, while Spotify's Energy values shape a build, a peak and a cool-down. The preview draws the curve, with each track coloured by its key.
+- **Nothing changes until you confirm.** A review lists every playlist to create or update, every name-search match, and every song that would be removed. Updating an existing playlist keeps songs you added in Spotify after the export, unless you choose to replace it exactly.
+- **Small and dependency-free.** Plain HTML, CSS and ES modules, no build step, a `node:test` suite that never calls Spotify, and CI on every pull request.
+
+<p align="center"><img src="media/check-dark.png" width="680" alt="Step 2, Check, with the example loaded: a summary line, the Flow order option with its starting track, and the playlist's preview drawn as an energy curve with key-coloured dots."></p>
+
+<p align="center"><img src="media/light-and-mobile.png" width="680" alt="Left: the same page in its light theme. Right: the Check step on a phone-width screen."></p>
+
+<sub>Screenshots of the live site with its built-in example playlist (made-up tracks). No Spotify account was used.</sub>
+
+## Under the hood
+
+- **OAuth in a popup.** Sign-in opens Spotify in a small window, so the files you loaded stay on the page. The popup hands the authorization code back over a `BroadcastChannel`, checked against a random `state`; a same-tab sign-in is the fallback. Tokens refresh automatically.
+- **Zip reading without a library.** Exportify's **Export All** zip is parsed by hand and inflated with the browser's `DecompressionStream`.
+- **A careful API client.** Writes go in batches of 100, `429` responses wait for `Retry-After`, and server errors are retried only for reads, so a write is never applied twice.
+- **Reviewed writes.** Importing is split into a read-only plan (search, match, merge with what's already in the playlist) and a write that applies exactly what the review showed.
+- **Motion with restraint.** Steps slide open, curves draw themselves in, and preview rows glide to their new places when the order changes (a FLIP animation). All of it switches off under `prefers-reduced-motion`.
+
+## What's tested, and what isn't
+
+- **Automated:** CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
+- **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview.
+- **Not yet verified against real Spotify:** the popup sign-in hand-off hasn't been tried end to end with a real Spotify account since it was added. Writing playlists relies on the same API client the tests cover, but a real import also depends on Spotify's live rules for development-mode apps. If the popup misbehaves, **Sign in in this tab instead** works around it; please [open an issue](https://github.com/chasechipres/playlist-porter/issues) with what you saw.
 
 ## Getting your CSVs: use Exportify
 
