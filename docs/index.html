@@ -38,6 +38,7 @@
         </button>
       </div>
       <p class="lede">Import CSV playlists into Spotify, ordered like a DJ set if you like. Your files stay in your browser; importing needs Spotify Premium.</p>
+      <p class="lede-note">No track limits: free plans elsewhere cap you at a few hundred songs. Spotify stops a playlist at 10,000 tracks, so bigger ones are split into parts.</p>
       <figure class="hero">
         <div id="hero-curve" class="hero-curve"></div>
         <figcaption>Flow order on an example set: energy builds, peaks and eases off, each dot coloured by its key.</figcaption>
@@ -55,7 +56,9 @@
     <section id="step-load" class="step" data-step="1" aria-labelledby="s1">
       <h2 id="s1"><button type="button" class="step-head" data-goto="1"><span class="num">1</span> Load <span class="step-line" id="load-line"></span></button></h2>
       <div class="step-body"><div class="step-inner">
-        <p>Export your playlists with Exportify, then drop the zip or CSVs here.</p>
+        <p>Export your playlists with Exportify.</p>
+        <p class="aside"><strong>Optional: work on it with AI first.</strong> Give a CSV to an AI chat to split a big playlist into smaller ones, sort it or regroup it by mood. Keep the <code>Track URI</code> column, save the results as CSVs, then come back here.</p>
+        <p>Drop the zip or CSVs here.</p>
         <div id="drop" class="drop">
           <p>Drop files here</p>
           <div class="row">
@@ -73,6 +76,7 @@
           <ol class="steps">
             <li>On <a href="https://exportify.net" target="_blank" rel="noopener">exportify.net</a>, click <strong>Get Started</strong> and sign in with Spotify. Exportify uses its own Spotify app, so it doesn't need yours.</li>
             <li>Click <strong>Export All</strong> for one zip of every playlist (<code>spotify_playlists.zip</code>), or <strong>Export</strong> for just one.</li>
+            <li>Optional: change the CSVs with AI or a spreadsheet, for example to split a playlist or sort it. Each CSV you save becomes one playlist.</li>
             <li>Drop it here. Exportify includes the Tempo, Key, Mode and Energy that Flow order uses: there's nothing to turn on.</li>
           </ol>
           <p>Any CSV with a <code>Track URI</code> or <code>Track Name</code> column works too. Files are read in your browser and never uploaded. Importing needs <strong>Spotify Premium</strong>.</p>
