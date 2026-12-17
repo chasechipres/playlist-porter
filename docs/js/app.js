@@ -18,6 +18,7 @@ import {
 } from "./auth.js";
 import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
+import { DemoSpotify } from "./demo.js";
 import { camelot, flowOrder } from "./flow.js";
 import { applyPlan, planCsv, reportCsv } from "./importer.js";
 import { defaultName, matchPlaylist } from "./names.js";
@@ -41,7 +42,9 @@ let pendingAuth = null; // {verifier, state} while sign-in runs in a popup
 let pendingImport = false; // go on to the review once signed in
 let plans = null; // [{f, plan}] shown in the review, until written or changed
 let step = 1; // the one open step: 1 Load, 2 Check, 3 Import
-let isSample = false; // the bundled example is loaded: preview only
+let isSample = false; // the bundled example is loaded: its import is a demo
+let demoApi = null; // the pretend Spotify the example imports into
+let demoOwned = null; // its playlists, once listed
 let importLine = ""; // step 3's one-line summary once something was written
 
 function store(storage) {
@@ -113,7 +116,7 @@ function render() {
   const needsNewScope = !signedIn && !!a && a.hasToken();
 
   // Spotify connection: shown once an app is set up, or when Import needs one.
-  $("connect").hidden = !(a || setupWanted);
+  $("connect").hidden = isSample || !(a || setupWanted);
   $("setup").hidden = !!a;
   $("connected").hidden = !a;
   $("auth-status").textContent = pendingAuth
@@ -137,7 +140,7 @@ function render() {
 
   // The steps: one open, the ones reached collapse to a summary line.
   const list = usable();
-  const importable = list.length > 0 && !isSample;
+  const importable = list.length > 0;
   const reached = Math.max(!list.length ? 1 : importable ? 3 : 2, $("auth-box").hidden ? 1 : 3);
   if (step > reached) step = reached;
   for (const sec of document.querySelectorAll(".step")) {
@@ -160,7 +163,6 @@ function render() {
   $("check-line").textContent = list.length ? (flowOn() ? "Flow order" : "Playlist order") : "";
   $("import-line").textContent = importLine;
   $("sample-note").hidden = !isSample;
-  $("to-import").hidden = isSample;
   $("to-import").disabled = running || !importable;
 
   // Step 2: the files.
@@ -183,8 +185,10 @@ function render() {
   // Step 3: import.
   const notReady = list.filter((f) => !f.ready);
   $("import").disabled = running || !importable || notReady.length > 0;
-  $("import").textContent = list.length > 1 ? `Import ${list.length} playlists` : "Import";
-  $("import-hint").textContent = notReady.length
+  $("import").textContent = isSample ? "Run a demo import" : list.length > 1 ? `Import ${list.length} playlists` : "Import";
+  $("import-hint").textContent = isSample
+    ? "Demo: a pretend Spotify inside this page plays the part, so no account is needed and nothing is sent to Spotify."
+    : notReady.length
     ? `Name each playlist, and choose which to update where several match (step 2).`
     : !a
       ? "You'll connect your Spotify app first. Nothing changes until you confirm."
@@ -193,6 +197,7 @@ function render() {
         : "Nothing changes in Spotify until you confirm.";
   for (const el of [$("public"), ...document.querySelectorAll('input[name="mode"]')]) el.disabled = running;
   $("review").hidden = !plans;
+  $("review-title").textContent = isSample ? "Demo review: nothing will be sent to Spotify" : "Check before writing to Spotify";
   $("confirm").disabled = running;
   $("cancel-review").disabled = running;
 }
@@ -223,6 +228,8 @@ function startPicker(f) {
 async function selectFiles(list, { sample = false } = {}) {
   if (running) return;
   isSample = sample;
+  demoApi = sample ? new DemoSpotify({ delay: 90 }) : null;
+  demoOwned = null;
   importLine = "";
   const { csvs, errors } = await collectCsvs([...list]);
   files = await Promise.all(
@@ -286,7 +293,7 @@ async function selectFiles(list, { sample = false } = {}) {
 }
 
 /** The bundled example: one playlist with tempo, key, mode and energy, shown
- *  in flow order with its preview open. It can't be imported. */
+ *  in flow order with its preview open. Its import runs against DemoSpotify. */
 async function loadSample() {
   try {
     const resp = await fetch("sample/Sunset_Drive.csv");
@@ -534,7 +541,7 @@ function renderTarget(f, signedIn) {
   f.choice = undefined;
   f.ready = !!name;
   if (!name) return show("Enter a name for this playlist.", "bad");
-  if (isSample || !owned)return show(loadingOwned ? "Looking up your playlists…" : "");
+  if (isSample || !owned) return show(loadingOwned ? "Looking up your playlists…" : "");
   const match = matchPlaylist(owned, name);
   if (match.status === "none") return show("New playlist");
   if (match.status === "match") {
@@ -566,7 +573,8 @@ function renderTarget(f, signedIn) {
 // ---------- Step 3: sign in only when importing ----------
 
 function startImport() {
-  if (running || isSample) return;
+  if (running) return;
+  if (isSample) return prepare();
   const a = auth();
   pendingImport = true;
   authMessage("");
@@ -708,9 +716,9 @@ function changeApp() {
 
 /** Read-only: search, match and work out every playlist's new contents. */
 async function prepare() {
-  const a = auth();
+  const a = isSample ? null : auth();
   const list = usable();
-  if (!a?.isSignedIn() || !list.length || running) return;
+  if ((!isSample && !a?.isSignedIn()) || !list.length || running) return;
   pendingImport = false;
   running = true;
   plans = null;
@@ -718,8 +726,9 @@ async function prepare() {
   authMessage("");
   render();
   try {
-    const api = client(a);
-    if (!owned) {
+    const api = isSample ? demoApi : client(a);
+    if (isSample) demoOwned ??= await api.ownedPlaylists();
+    else if (!owned) {
       progress("Looking up your playlists…");
       owned = await api.ownedPlaylists();
     }
@@ -733,7 +742,7 @@ async function prepare() {
       progress(`Checking ${i + 1} of ${list.length}: ${nameOf(f)}…`);
       const plan = await planCsv(f.file.name, await f.file.text(), api, {
         name: nameOf(f),
-        owned,
+        owned: isSample ? demoOwned : owned,
         choice: f.choice,
         flowStart: flowStartOf(f),
         mode: updateMode(),
@@ -800,7 +809,7 @@ function renderReview() {
   box.hidden = !searched.length;
   if (searched.length) {
     const misses = searched.filter((s) => !s.match).length;
-    const details = Object.assign(document.createElement("details"), { open: true, className: "searches" });
+    const details = Object.assign(document.createElement("details"), { open: !isSample, className: "searches" });
     const summary = document.createElement("summary");
     const one = searched.length === 1;
     summary.textContent =
@@ -826,24 +835,25 @@ function renderReview() {
     updateMode() === "replace"
       ? `${plural(removed, "song")} will be removed from your existing playlists, because you chose to replace their tracks with exactly the CSV's.`
       : `${plural(removed, "song")} will be removed from your existing playlists: ${is} not in the CSV, and ${was} added before the export (or ${removed === 1 ? "is a local file" : "are local files"}).`;
-  $("confirm").textContent = removed ? `Write to Spotify and remove ${plural(removed, "song")}` : "Write to Spotify";
+  const write = isSample ? "Finish the demo" : "Write to Spotify";
+  $("confirm").textContent = removed ? `${write} and remove ${plural(removed, "song")}` : write;
   $("confirm").hidden = !writes;
 }
 
 async function writePlans() {
   if (!plans || running) return;
-  const a = auth();
+  const a = isSample ? null : auth();
   const todo = plans;
   running = true;
   render();
   $("log").replaceChildren();
-  const api = client(a);
+  const api = isSample ? demoApi : client(a);
   const result = { created: [], updated: [], ambiguous: [], skipped: [] };
   let error = null;
   try {
     for (const [i, { plan }] of todo.entries()) {
       progress(`Writing ${i + 1} of ${todo.length}…`);
-      const r = await applyPlan(plan, api, { isPublic: $("public").checked, owned, log: (text, url) => log(text, { url }) });
+      const r = await applyPlan(plan, api, { isPublic: $("public").checked, owned: isSample ? demoOwned : owned, log: (text, url) => log(text, { url }) });
       for (const k of Object.keys(result)) result[k].push(...r[k]);
     }
   } catch (e) {
@@ -859,11 +869,12 @@ async function writePlans() {
 }
 
 function showResults({ created, updated, ambiguous, skipped }, error) {
-  $("results-title").textContent = error ? "Stopped by an error" : "Done";
+  $("results-title").textContent = error ? "Stopped by an error" : isSample ? "Demo done" : "Done";
   const parts = [`${created.length} created`, `${updated.length} updated`];
   if (ambiguous.length) parts.push(`${ambiguous.length} skipped because several playlists matched`);
-  $("results-summary").textContent = parts.join(", ") + ".";
-  importLine = error ? "Stopped by an error" : `Done: ${parts.slice(0, 2).join(", ")}`;
+  $("results-summary").textContent =
+    parts.join(", ") + "." + (isSample ? " This was a demo: nothing was sent to Spotify. Load your own playlists to import for real." : "");
+  importLine = error ? "Stopped by an error" : `${isSample ? "Demo done" : "Done"}: ${parts.slice(0, 2).join(", ")}`;
   const ul = $("results-list");
   ul.replaceChildren();
   const row = (p, what) => {
