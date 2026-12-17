@@ -205,7 +205,7 @@ The site is the `docs/` folder, published by GitHub Pages from `main`.
 ```
 docs/
   index.html, style.css
-  favicon.svg, og.png   logo and share image (og.png is rendered from tools/og-image.html)
+  favicon.svg, og.png   logo and share image (og.png is rendered from tools/og-image.svg)
   sample/          the "See an example" playlist
   js/csv.js        CSV parsing
   js/auth.js       PKCE sign-in and token refresh
@@ -225,6 +225,16 @@ Run the tests with Node 20+:
 ```bash
 npm test
 ```
+
+### Share image
+
+`docs/og.png` is the picture link previews show (Open Graph and Twitter cards). It's drawn in the site's dark default theme, from `tools/og-image.svg`. To change it, edit the SVG and render it at 1200 × 630 with any SVG renderer, for example headless Edge or Chrome from the repo root:
+
+```bash
+msedge --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1200,630 --screenshot=docs/og.png tools/og-image.svg
+```
+
+The SVG loads Space Grotesk from jsDelivr, like the page. After replacing the image, bump the `?v=` number on the `og:image` URL in `docs/index.html`, so sites that cached the old preview fetch the new one.
 
 To try the page locally, serve `docs/` over `127.0.0.1` and add that address as an extra Redirect URI in your Spotify app. For example, run `python -m http.server 8000 --bind 127.0.0.1 --directory docs` and add `http://127.0.0.1:8000/`. Spotify only allows plain `http` for loopback IP addresses, so use `127.0.0.1`, not `localhost`.
 
