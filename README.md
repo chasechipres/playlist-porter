@@ -1,10 +1,10 @@
 # playlist-porter
 
-[![CI](https://github.com/chasechipres/playlist-porter/actions/workflows/test.yml/badge.svg)](https://github.com/chasechipres/playlist-porter/actions/workflows/test.yml)
+[![CI](https://github.com/chasechipres/playlist-porter/actions/workflows/test.yml/badge.svg)](https://github.com/chasechipres/playlist-porter/actions/workflows/test.yml) · **[Try it live](https://chasechipres.github.io/playlist-porter/)**
 
 **Move playlists into Spotify from CSV files, with no track limits, and optionally re-sequence each one like a DJ set.** One static page: no server, no sign-up, and your files never leave your browser.
 
-**[Open playlist-porter](https://chasechipres.github.io/playlist-porter/)**, or click **See an example** there to try it without an account.
+**[Try it](https://chasechipres.github.io/playlist-porter/)** on the live site: click **See an example** to load a demo playlist and run a demo import, with no account or Spotify needed.
 
 <p align="center"><img src="media/hero-dark.png" width="680" alt="The playlist-porter page: its logo, the tagline, and an energy curve that builds, peaks and eases off, with each track's dot coloured by its musical key."></p>
 
