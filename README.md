@@ -12,6 +12,10 @@ It's a single web page that runs entirely in your browser. It reads [Exportify](
 
 You can try the whole thing before setting anything up: click **See an example** to load a demo playlist in flow order, then run a **demo import** into a pretend Spotify that lives in the page, from review to results. You can also load your own files and preview each playlist's track order. None of this needs an account. Importing needs **Spotify Premium** (for the developer app's owner) and a free developer app, which the page walks you through when you click **Import**.
 
+<p align="center"><img src="media/demo.gif" width="680" alt="The demo on the live site: See an example loads a 16-track playlist, the Check step draws its energy curve, then Run a demo import shows a review and Finish the demo shows the results. A white ring marks each button pressed."></p>
+
+<sub>The demo import on the live site, with the built-in example playlist (made-up tracks) and the pretend Spotify inside the page. Nothing was sent to Spotify.</sub>
+
 Not affiliated with or endorsed by Spotify.
 
 ## Highlights
@@ -270,6 +274,10 @@ msedge --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-s
 ```
 
 The SVG loads Space Grotesk from jsDelivr, like the page. After replacing the image, bump the `?v=` number on the `og:image` URL in `docs/index.html`, so sites that cached the old preview fetch the new one.
+
+### Screenshots and demo GIF
+
+The pictures in `media/` are screenshots of the live site with the built-in example playlist, never a real Spotify account. `media/demo.gif` is a sequence of 960 × 720 screenshots of the demo import (See an example, Continue, Run a demo import, Finish the demo), scaled to 720 px wide and joined with short crossfades at 10 frames a second. If the page changes, take new screenshots of the same steps and rebuild it with any tool that makes GIFs, for example ffmpeg with `palettegen` and `paletteuse`.
 
 To try the page locally, serve `docs/` over `127.0.0.1` and add that address as an extra Redirect URI in your Spotify app. For example, run `python -m http.server 8000 --bind 127.0.0.1 --directory docs` and add `http://127.0.0.1:8000/`. Spotify only allows plain `http` for loopback IP addresses, so use `127.0.0.1`, not `localhost`.
 
