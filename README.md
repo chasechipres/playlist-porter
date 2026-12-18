@@ -238,6 +238,12 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). In short: all changes go through squash-merged pull requests, and the CI test check must pass. If you use Claude Code here, a project hook stops it from opening a pull request for this repo until `README.md` has changed on the branch. PRs for other repos opened from the same session are not affected.
 
+Commits and pull requests carry no Claude attribution, and three guards keep it that way:
+
+- `npm install` (there are no packages; it only runs `git config core.hooksPath .githooks`) turns on the `commit-msg` hook, which refuses a message with a Claude `Co-Authored-By` line, a "Generated with Claude Code" line or a Claude session link, and an Anthropic noreply author or committer.
+- The **pr-text** workflow checks the PR title and description (a squash merge turns them into the commit on `main`) and every commit on the branch, with the same rules. To check a branch before pushing: `sh .githooks/check-commits origin/main HEAD`.
+- `.claude/settings.json` turns Claude Code's own commit and PR attribution off.
+
 The site is the `docs/` folder, published by GitHub Pages from `main`.
 
 ```
@@ -257,6 +263,7 @@ docs/
   js/demo.js       the pretend Spotify behind the example's demo import
   js/app.js        page wiring: steps, preview, sign-in, review, results
 tests/             node:test suites with a fake fetch; they never call Spotify
+.githooks/         commit-msg hook and the attribution checks the pr-text workflow runs
 ```
 
 Run the tests with Node 20+:

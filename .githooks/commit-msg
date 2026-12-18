@@ -1,0 +1,10 @@
+#!/bin/sh
+# Refuses commit messages with Claude attribution, and commits whose author or committer is an
+# Anthropic noreply address. Turned on by `npm install`, or by `git config core.hooksPath .githooks`.
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  if git var "$who" 2>/dev/null | grep -qi 'noreply@anthropic\.com'; then
+    echo "commit-msg: $who is $(git var "$who" | sed 's/>.*/>/'). Set your own: git config user.name / user.email."
+    exit 1
+  fi
+done
+exec sh "$(dirname "$0")/no-attribution" "$1"

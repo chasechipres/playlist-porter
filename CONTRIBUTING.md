@@ -16,8 +16,9 @@ Thanks for helping. This is a small, dependency-free project, and the rules belo
    git switch -c my-change
    ```
 2. Make your change, and add or update tests in `tests/`.
-3. Run the tests (Node 20 or newer, no install step):
+3. Turn on the repo's git hooks once, then run the tests (Node 20 or newer; there are no packages to install):
    ```bash
+   npm install   # only sets core.hooksPath to .githooks
    npm test
    ```
 4. Update `README.md` if your change affects what users see or do: new options, changed behaviour, limits or setup steps.
@@ -25,6 +26,7 @@ Thanks for helping. This is a small, dependency-free project, and the rules belo
 
 ## Ground rules
 
+- **No Claude attribution.** Commit messages, PR titles and PR descriptions carry no `Co-Authored-By` lines for Claude or Anthropic, no "Generated with Claude Code" lines and no Claude session links, and no commit is authored by an Anthropic noreply address. The `commit-msg` hook in `.githooks/` refuses such commits, and the **pr-text** check fails a PR that has them. To check a branch before pushing: `sh .githooks/check-commits origin/main HEAD`.
 - **No dependencies, no build step.** The site is plain HTML, CSS and ES modules in `docs/`, and the tests use Node's built-in `node:test`. Please don't add a package unless there's no reasonable alternative, and discuss it in an issue first.
 - **Never call Spotify from tests.** Use the fakes in `tests/helpers.js` (`fakeFetch`, `FakeClient`, `FakeAuth`).
 - **Keep user data in the browser.** Nothing may send CSV contents, tokens or Client IDs anywhere except Spotify's own endpoints. No analytics or third-party scripts.
@@ -42,7 +44,7 @@ Then open `http://127.0.0.1:8000/` and add `http://127.0.0.1:8000/` in your app'
 
 ## Using Claude Code here
 
-The repo's `.claude/settings.json` has a hook that stops Claude Code from running `gh pr create` until `README.md` has changed on the branch. It only applies to PRs for this repo: it skips commands that name another repo with `--repo`/`-R`, or that run while the session is inside another git repo. If a change really doesn't need a README update, open the PR yourself.
+The repo's `.claude/settings.json` turns off Claude Code's commit and PR attribution, and has a hook that stops Claude Code from running `gh pr create` until `README.md` has changed on the branch. It only applies to PRs for this repo: it skips commands that name another repo with `--repo`/`-R`, or that run while the session is inside another git repo. If a change really doesn't need a README update, open the PR yourself.
 
 ## Reporting bugs
 
