@@ -6,6 +6,12 @@
 
 **[Try it](https://chasechipres.github.io/playlist-porter/)** on the live site: click **See an example** to load a demo playlist and run a demo import, with no account or Spotify needed.
 
+**How it works**
+
+1. **Load:** export your playlists with [Exportify](https://exportify.net), then drop its zip or your CSVs on the page. They're read in your browser and never uploaded.
+2. **Check:** preview each playlist's track order, name it, and optionally turn on Flow order to sequence it like a DJ set.
+3. **Import:** sign in with your own Spotify app, look over the review of every change, then write the playlists to Spotify.
+
 <p align="center"><img src="media/hero-dark.png" width="680" alt="The playlist-porter page: its logo, the tagline, and an energy curve that builds, peaks and eases off, with each track's dot coloured by its musical key."></p>
 
 It's a single web page that runs entirely in your browser. It reads [Exportify](https://exportify.net)-style CSVs, signs you in with **your own** Spotify developer app (OAuth Authorization Code + PKCE, no client secret), and creates or updates one playlist per CSV. Your files are read locally and never uploaded anywhere. There's no server: the page talks straight to Spotify.
