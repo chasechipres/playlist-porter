@@ -1,0 +1,3 @@
+#!/bin/sh
+# Run by the pre-push hook: all the tests, about a second. They need Node and nothing installed.
+out=$(npm test 2>&1) || { printf '%s\n' "$out" | tail -n 40; exit 1; }

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Before a push, run what would otherwise fail in CI and send an email: the attribution check on the commits being
+# pushed, then the repo's own quick checks if it has them (.githooks/quick-checks, kept under a minute).
+dir=$(dirname "$0")
+quick=0
+while read -r _ new _ _; do
+  case "$new" in *[!0]*) ;; *) continue ;; esac # deleting a branch
+  sh "$dir/check-commits" "$new" --not --remotes || { echo "push stopped"; exit 1; }
+  quick=1
+done
+if [ $quick = 1 ] && [ -f "$dir/quick-checks" ]; then
+  sh "$dir/quick-checks" < /dev/null || { echo "quick checks failed: push stopped, since CI would fail too"; exit 1; }
+fi
