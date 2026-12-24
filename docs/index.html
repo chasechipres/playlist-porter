@@ -105,8 +105,9 @@
           <div class="row"><button type="button" id="ai-copy">Copy for Claude</button></div>
           <textarea id="ai-manual" class="code" rows="4" readonly aria-label="Text to copy for Claude" hidden></textarea>
           <div id="ai-paste" hidden>
-            <p><span id="ai-copied" role="status">Copied.</span> <a id="ai-open" class="button" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude</a></p>
-            <p class="hint">Paste it into the message box and send. When Claude has answered, copy its answer and paste it here:</p>
+            <p><span id="ai-copied" role="status">Copied.</span> <a id="ai-open" class="button" target="_blank" rel="noopener">Open the Claude page</a></p>
+            <p class="hint">Paste it there and ask Claude. When you like the result, its <strong>Open in playlist-porter</strong> button brings it back here. Keep this tab open: it has your files.</p>
+            <p class="ai-backup"><strong>Or use a Claude chat.</strong> If that page can't reach Claude from your account, paste the same text into <a href="https://claude.ai/new" target="_blank" rel="noopener">a new Claude chat</a>, then copy the answer and paste it here:</p>
             <textarea id="ai-answer" class="code" rows="3" spellcheck="false" aria-label="Claude's answer" placeholder="Paste Claude's answer here"></textarea>
           </div>
           <p id="ai-message" class="field-error" role="alert" hidden></p>

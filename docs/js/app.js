@@ -32,9 +32,9 @@ const POPUP_KEY = "playlist-porter:popup-state"; // sign-in running in a popup
 const AUTH_CHANNEL = "playlist-porter:auth"; // popup -> this page
 const FILES_CHANNEL = "playlist-porter:files"; // a tab with files loaded -> the tab a Claude page link opened
 
-// The Claude page's address, once it works for visitors (see claude-page/README.md). While it's
-// empty the page sends people to an ordinary Claude chat, which takes the same copied text.
-const CLAUDE_PAGE = "";
+// The page that runs inside Claude (source in claude-page/). It takes the same copied text as an
+// ordinary Claude chat, which is always offered beside it: the page may not run for every account.
+const CLAUDE_PAGE = "https://claude.ai/artifact/RFJ2AqSjzUguaYLRAv648U";
 
 const $ = (id) => document.getElementById(id);
 const redirectUri = location.origin + location.pathname.replace(/index\.html$/, "");
@@ -1216,7 +1216,7 @@ $("ai-examples").append(
   })
 );
 $("ai-copy").addEventListener("click", copyForClaude);
-$("ai-open").href = CLAUDE_PAGE || "https://claude.ai/new";
+$("ai-open").href = CLAUDE_PAGE;
 $("ai-answer").addEventListener("input", readPasted);
 $("ai-undo").addEventListener("click", undoAi);
 $("ai-forget").addEventListener("click", () => {

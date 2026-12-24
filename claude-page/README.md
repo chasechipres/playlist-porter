@@ -19,11 +19,13 @@ docs/sample/Rainy_Sunday.csv  Sunset_Drive.csv
 
 It declares two capabilities: `sample` (ask Claude, on the account of whoever has the page open) and `downloads` (**Save CSV**). Where either isn't available the page hides it or says so. Publish again after changing any of these files: `library` codes and rules have to match the site's.
 
-## Linking it from the site
+## How the site links to it
 
-Set `CLAUDE_PAGE` in `docs/js/app.js` to the page's address. **Open Claude** in step 2 then goes there, and the page reads the same copied text. Do this only when both are true:
+**Open the Claude page** in step 2 goes to `CLAUDE_PAGE` in `docs/js/app.js`, and the page reads the text the site copied. The page has to be shared with anyone who has the link, or that button fails for visitors.
 
-1. The page is shared with anyone who has the link.
-2. Someone other than its owner, signed in to their own Claude account, has asked it something and got an answer. Claude's [help page on sharing](https://support.claude.com/en/articles/9547008-share-artifacts) says this doesn't work today, while its [page on artifacts](https://support.claude.com/en/articles/9487310-what-are-artifacts-and-how-do-i-use-them) says each person's use counts toward their own plan. Try it before relying on either.
+Sharing it doesn't prove that its Claude part runs for them. Claude's help pages disagree: the [one on artifacts](https://support.claude.com/en/articles/9487310-what-are-artifacts-and-how-do-i-use-them) says each person's use counts toward their own plan, the [one on sharing](https://support.claude.com/en/articles/9547008-share-artifacts) says the parts that use Claude don't work outside the owner's account. So nothing depends on it:
 
-Visitors with only the link can't use **Save CSV**, which is why the way back is a link and not a file.
+- The site offers an ordinary Claude chat beside the page, with the same copied text.
+- The page opens with a finished example and works while it waits for Claude, which can take over a minute. After 8 seconds, or when Claude turns out not to be available or allowed, it offers the chat too: copy, paste there, paste the answer back.
+
+Visitors with only the link can't use **Save CSV**, so the button is hidden for them. The way back is a link for that reason, not a file.

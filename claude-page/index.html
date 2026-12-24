@@ -32,6 +32,7 @@ button:disabled{opacity:.45;cursor:default}
 .chips button{font-size:14px;padding:8px 14px}
 textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
 textarea{resize:vertical;display:block}
+#chat{background:var(--band);border-radius:14px;padding:16px;margin-top:14px}a{color:var(--go)}a.go{color:var(--on-go)}
 .drop{border:1.5px dashed var(--line);border-radius:14px;padding:16px}.drop.over{border-color:var(--go);background:var(--band)}
 .pick{position:relative}.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
 #lists{list-style:none;margin:10px 0 0;padding:0;max-height:260px;overflow:auto}
@@ -64,8 +65,8 @@ summary{cursor:pointer;color:var(--go);font-size:15px;min-height:32px;align-cont
 <div class="block">
 <h2>Your playlists</h2>
 <div class="drop" id="drop">
-<div class="row" style="margin-top:0"><label class="pick">Choose Exportify's zip or CSVs<input type="file" id="files" accept=".zip,.csv,text/csv,application/zip" multiple></label></div>
-<textarea id="paste" rows="1" aria-label="Paste what playlist-porter copied" placeholder="or paste what playlist-porter copied"></textarea>
+<textarea id="paste" rows="1" aria-label="Paste what playlist-porter copied" placeholder="Paste what playlist-porter copied"></textarea>
+<div class="row" style="margin-bottom:0"><span class="soft">or</span><label class="pick">Choose Exportify's zip or CSVs<input type="file" id="files" accept=".zip,.csv,text/csv,application/zip" multiple></label></div>
 <p class="soft bad" id="loadmsg" role="alert" hidden></p>
 </div>
 <p class="soft" id="source" style="margin-top:10px"></p>
@@ -78,6 +79,11 @@ summary{cursor:pointer;color:var(--go);font-size:15px;min-height:32px;align-cont
 <div class="row"><button class="main" id="ask">Ask Claude</button><button id="stop" hidden>Stop</button><span class="soft" id="status" role="status"></span></div>
 <p class="soft bad" id="error" role="alert" hidden></p>
 <p class="soft" id="cost"></p>
+<div id="chat" hidden>
+<p id="chatwhy"></p>
+<div class="row"><button id="chatcopy">Copy for a Claude chat</button><a href="https://claude.ai/new" target="_blank" rel="noopener">Open a new chat</a></div>
+<textarea id="answer" rows="2" spellcheck="false" aria-label="Claude's answer" placeholder="Paste Claude's answer here"></textarea>
+</div>
 </div>
 </section>
 <section aria-live="polite">

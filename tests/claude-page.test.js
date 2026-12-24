@@ -108,3 +108,9 @@ test("the example shown on opening uses each example track once", async () => {
   const numbers = [...src.matchAll(/tracks: \[([\d, ]+)\]/g)].flatMap((m) => m[1].split(",").map(Number));
   assert.deepEqual(numbers.sort((a, b) => a - b), Array.from({ length: 30 }, (_, i) => i + 1));
 });
+
+test("the site links to the Claude page and always offers a chat beside it", async () => {
+  const read = (f) => readFile(new URL(`../${f}`, import.meta.url), "utf8");
+  assert.match(await read("docs/js/app.js"), /const CLAUDE_PAGE = "https:\/\/claude\.ai\/artifact\/\w+";/);
+  for (const f of ["docs/index.html", "claude-page/index.html"]) assert.match(await read(f), /href="https:\/\/claude\.ai\/new"/);
+});

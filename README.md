@@ -30,7 +30,7 @@ Not affiliated with or endorsed by Spotify.
 - **Private by design.** CSVs are read in the browser, the zip from Exportify is unzipped in the browser, and the page talks only to Spotify. No analytics, no backend.
 - **Bring your own Spotify app.** Sign-in uses OAuth Authorization Code with PKCE, so there's no client secret to paste or leak. The page walks you through the two-minute setup.
 - **Flow order.** Re-sequences a playlist like a DJ set: each next track is in a compatible key on the Camelot wheel and within about 6% BPM, while Spotify's Energy values shape a build, a peak and a cool-down. The preview draws the curve, with each track coloured by its key.
-- **Rework with Claude, without editing CSVs.** Say "split this by mood" or "45 minutes for the gym", paste the copied list into Claude, and paste its answer back. Claude answers with track numbers and the page rebuilds the playlists from your own rows, so it can't add a song or change a link.
+- **Rework with Claude, without editing CSVs.** Say "split this by mood" or "45 minutes for the gym", paste the copied list into a page that runs inside Claude, and one button brings the new playlists back. An ordinary Claude chat works too. Claude answers with track numbers and the page rebuilds the playlists from your own rows, so it can't add a song or change a link.
 - **Nothing changes until you confirm.** A review lists every playlist to create or update, every name-search match, and every song that would be removed. Updating an existing playlist keeps songs you added in Spotify after the export, unless you choose to replace it exactly.
 - **Small and dependency-free.** Plain HTML, CSS and ES modules, no build step, a `node:test` suite that never calls Spotify, and CI on every pull request.
 
@@ -52,7 +52,7 @@ Not affiliated with or endorsed by Spotify.
 
 - **Automated:** the AI step (the copied table, reading answers, rules, made-up or altered tracks, rebuilt CSVs through the importer's own parser, links, and 10,000 tracks in 30 playlists), CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
 - **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview.
-- **Not yet tried by hand:** the AI step's screens in a real browser, and live answers from Claude. Its tests use written answers.
+- **Not yet tried by hand:** the AI step's screens in a real browser, live answers from Claude, and the Claude page from an account other than its owner's. Its tests use written answers.
 - **Not yet verified against real Spotify:** the popup sign-in hand-off hasn't been tried end to end with a real Spotify account since it was added. Writing playlists relies on the same API client the tests cover, but a real import also depends on Spotify's live rules for development-mode apps. If the popup misbehaves, **Sign in in this tab instead** works around it; please [open an issue](https://github.com/chasechipres/playlist-porter/issues) with what you saw.
 
 ## Getting your CSVs: use Exportify
@@ -190,10 +190,12 @@ Either way, the review shows how many songs will be removed from each playlist b
 In **Check**, open **Rework with Claude** to split, sort, trim or regroup what you loaded. You need a Claude account, and it counts toward your own plan. No CSV has to be edited, saved or uploaded.
 
 1. Pick an example (**Split by mood**, **Gym set**, **Road trip**, **By decade**, **Tidy up**, **Quiet focus**) or type what you want. With several playlists loaded, choose which to include.
-2. Click **Copy for Claude**, then **Open Claude**. Paste and send.
-3. Copy Claude's answer and paste it under the button. The new playlists replace the ones you included; the others stay. **Undo** brings the originals back.
+2. Click **Copy for Claude**, then **Open the Claude page**. Paste there and click **Ask Claude**. The first time, Claude asks you to allow it.
+3. Look over the new playlists, ask for changes if you like, then click **Open in playlist-porter**. Keep the first tab open: the new one gets your files from it. The new playlists replace the ones you included; the others stay. **Undo** brings the originals back.
 
-To adjust the result, ask Claude for a change in the same chat and paste the new answer. Flow order is switched off when an answer loads, so Claude's order is kept; tick it again to sequence the new playlists.
+**If the Claude page can't reach Claude from your account**, use a Claude chat instead: paste the same copied text into a [new chat](https://claude.ai/new), send it, copy the answer and paste it into step 2. To adjust the result, ask for a change in the same chat and paste the new answer.
+
+Flow order is switched off when an answer loads, so Claude's order is kept; tick it again to sequence the new playlists.
 
 **Claude can't add or alter tracks.** The copied text numbers every track, and an answer can only list those numbers or give rules such as "energy at least 0.7, sorted by BPM", which the page works out itself. Each playlist is then rebuilt from your original CSV rows, with every column. A number that isn't in your list is dropped and counted, and an answer made for other playlists is refused. Claude can still misjudge a song's mood, so look at the previews.
 
@@ -203,9 +205,9 @@ To adjust the result, ask Claude for a change in the same chat and paste the new
 
 #### The Claude page
 
-[`claude-page/`](claude-page/) is a page that runs inside Claude and does the same in one place: drop the Exportify zip (or paste what the site copied), ask, preview the playlists, then click **Open in playlist-porter**. That link carries the playlist names and track numbers after the `#`, which browsers don't send to any server. If playlist-porter is still open in another tab of the same browser, the new tab gets your files from it; otherwise it asks for the same zip or CSVs again. Bigger libraries are handled in batches.
+[The Claude page](https://claude.ai/artifact/RFJ2AqSjzUguaYLRAv648U) is a Claude artifact; its source is in [`claude-page/`](claude-page/). You can also start there: drop the Exportify zip or CSVs, ask, preview the playlists, then click **Open in playlist-porter**. That link carries the playlist names and track numbers after the `#`, which browsers don't send to any server. If playlist-porter is still open in another tab of the same browser, the new tab gets your files from it; otherwise it asks for the same zip or CSVs again. Bigger libraries are handled in batches.
 
-The site doesn't link to the Claude page yet. Claude's [help page on sharing](https://support.claude.com/en/articles/9547008-share-artifacts) says the parts of a shared page that use Claude don't work for people outside its owner's account, so visitors use the copy and paste way above.
+Whether its Claude part runs for every visitor isn't confirmed. Claude's help pages disagree: [one](https://support.claude.com/en/articles/9487310-what-are-artifacts-and-how-do-i-use-them) says people sign in and use their own plan, [another](https://support.claude.com/en/articles/9547008-share-artifacts) says the parts that use Claude don't work outside the owner's account. So the site always offers the chat beside it, and the Claude page offers the chat itself when it can't reach Claude.
 
 ### Flow order
 

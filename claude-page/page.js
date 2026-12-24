@@ -2,7 +2,7 @@
 // playlist-porter with a link. It uses the site's own modules for reading
 // files, checking answers and drawing, so the two can't disagree.
 
-import { AiError, EXAMPLES, allPlaylists, buildLibrary, linkHash, playlistCsv, readPrompt } from "../docs/js/ai.js";
+import { AiError, EXAMPLES, allPlaylists, buildLibrary, linkHash, playlistCsv, promptText, readAnswer, readPrompt } from "../docs/js/ai.js";
 import { readRows } from "../docs/js/csv.js";
 import { collectCsvs } from "../docs/js/files.js";
 import { defaultName } from "../docs/js/names.js";
@@ -41,7 +41,8 @@ let isExample = false;
 let exampleResult = false; // `result` is the one written in advance
 let running = null; // AbortController while Claude is working
 let sample = null; // the artifact's Claude call; null where it isn't available
-let sampleKnown = false;
+let connecting = true; // `sample` isn't settled yet, which can take over a minute
+let chatWhy = ""; // why to use a Claude chat instead, or "" while this page can ask Claude
 let downloads = null;
 
 function show(id, text) {
@@ -124,14 +125,19 @@ function drawLists() {
 // ---------- Asking ----------
 
 const PROBLEMS = {
-  not_granted: "Claude wasn't allowed on this page, so nothing was asked. Reload the page to be asked again.",
   rate_limited: "Claude can't take more right now, or you've reached your plan's limit. Try again later.",
   session_expired: "Sign in to Claude again, then retry.",
   refused: "Claude declined that request. Try asking in another way.",
   prompt_too_large: "That's too much for one request. Include fewer playlists.",
 };
-const NO_CLAUDE =
-  "This page can't reach Claude from your account. On playlist-porter, use Copy for Claude in step 2 and paste into any Claude chat instead: it does the same job.";
+// These last until the page is reloaded, so it offers a chat instead of a retry.
+const CANT_ASK = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed"];
+const CHAT_HOW = "A Claude chat does the same job: copy your request and playlists, paste them there, then paste the answer here.";
+
+function useChat(why) {
+  chatWhy = why;
+  if (lib) draw();
+}
 
 async function askClaude() {
   if (running || !lib) return;
@@ -139,10 +145,16 @@ async function askClaude() {
   show("error", "");
   if (!request) return show("error", "Say what should change, or tap an example.");
   if (!sent.length) return show("error", "Tick at least one playlist.");
-  if (!sample) return show("error", NO_CLAUDE);
+  if (!sample && !connecting) return useChat("This page can't reach Claude from your account.");
   running = new AbortController();
+  $("status").textContent = connecting ? "Connecting to Claude" : "";
   draw();
   try {
+    if (connecting) {
+      const stopped = new Promise((_, no) => running.signal.addEventListener("abort", () => no({ code: "cancelled" })));
+      await Promise.race([connected, stopped]);
+    }
+    if (!sample) throw { code: "capability_disabled" };
     const next = await rework({
       lib,
       sent,
@@ -155,17 +167,48 @@ async function askClaude() {
         return reply.text;
       },
     });
-    if (result && !exampleResult) history.push(result);
-    result = { ...next, sent: [...sent] };
-    exampleResult = false;
+    showResult(next);
   } catch (e) {
-    if (e?.code !== "cancelled") {
+    if (CANT_ASK.includes(e?.code)) {
+      chatWhy = e.code === "not_granted" ? "Claude wasn't allowed on this page. Reload it to be asked again." : "This page can't reach Claude from your account.";
+    } else if (e?.code !== "cancelled") {
       show("error", e instanceof AiError ? e.message : PROBLEMS[e?.code] ?? "Claude didn't answer. Try again in a minute.");
     }
     running.abort(); // stop any other parts still being asked
   }
   running = null;
   draw();
+}
+
+function showResult(next) {
+  if (result && !exampleResult) history.push(result);
+  result = { ...next, sent: [...sent] };
+  exampleResult = false;
+}
+
+/** The backup: the same request in an ordinary chat. */
+async function copyForChat() {
+  const request = $("request").value.trim();
+  if (!request) return show("error", "Say what should change, or tap an example.");
+  if (!sent.length) return show("error", "Tick at least one playlist.");
+  show("error", "");
+  const done = await navigator.clipboard.writeText(promptText(lib, request, { sent })).then(() => true, () => false);
+  $("chatcopy").textContent = done ? "Copied" : "Couldn't copy";
+  setTimeout(() => ($("chatcopy").textContent = "Copy for a Claude chat"), 1500);
+}
+
+function readChatAnswer() {
+  const text = $("answer").value;
+  if (!text.trim() || running) return;
+  try {
+    showResult({ ...readAnswer(text, lib, sent), summary: "From your Claude chat." });
+    $("answer").value = "";
+    show("error", "");
+    draw();
+  } catch (e) {
+    if (!(e instanceof AiError)) throw e;
+    show("error", e.message);
+  }
 }
 
 // ---------- Results ----------
@@ -230,7 +273,9 @@ function draw() {
   $("status").textContent = running ? $("status").textContent || "Claude is working" : "";
   $("ask").textContent = result && !exampleResult ? "Ask for a change" : "Ask Claude";
   const n = requestCount(lib, sent);
-  $("cost").textContent = sampleKnown && !sample ? NO_CLAUDE : n > 1 ? `This is a big library, so it takes up to ${n} requests to Claude. They count toward your own plan.` : "Asking counts toward your own Claude plan.";
+  $("chat").hidden = !chatWhy;
+  $("chatwhy").textContent = `${chatWhy} ${CHAT_HOW}`;
+  $("cost").textContent = chatWhy && !connecting ? "" : n > 1 ? `This is a big library, so it takes up to ${n} requests to Claude. They count toward your own plan.` : "Asking counts toward your own Claude plan.";
   $("undo").hidden = !history.length;
   $("summary").textContent = result?.summary ?? "Nothing yet. Say what should change, then ask Claude.";
   const checks = [];
@@ -282,6 +327,16 @@ $("undo").addEventListener("click", () => {
 });
 $("files").addEventListener("change", (e) => loadFiles(e.target.files));
 $("paste").addEventListener("input", loadPasted);
+// Pasting playlists anywhere on the page loads them.
+document.addEventListener("paste", (e) => {
+  const text = e.clipboardData?.getData("text") ?? "";
+  if (!readPrompt(text)) return;
+  e.preventDefault();
+  $("paste").value = text;
+  loadPasted();
+});
+$("chatcopy").addEventListener("click", copyForChat);
+$("answer").addEventListener("input", readChatAnswer);
 $("copylink").addEventListener("click", async () => {
   const done = await navigator.clipboard.writeText($("open").href).then(() => true, () => false);
   $("copylink").textContent = done ? "Copied" : "Couldn't copy";
@@ -296,15 +351,17 @@ drop.addEventListener("drop", (e) => {
   if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
 });
 
-await loadExample().catch(() => show("loadmsg", "The example didn't load. Choose your own files to start."));
-
 const use = async (name) => (await window.claude?.use?.(name).catch(() => null)) ?? null;
+const connected = use("sample").then((s) => {
+  sample = s;
+  connecting = false;
+  useChat(s ? "" : "This page can't reach Claude from your account.");
+});
+// Nothing waits on that answer: the page works meanwhile, and offers a chat if it's slow.
+setTimeout(() => connecting && useChat("Still connecting to Claude, which can take a minute."), 8000);
 use("downloads").then((d) => {
   downloads = d;
   if (lib) draw();
 });
-use("sample").then((s) => {
-  sample = s;
-  sampleKnown = true;
-  if (lib) draw();
-});
+
+await loadExample().catch(() => show("loadmsg", "The example didn't load. Paste your playlists or choose your own files to start."));
