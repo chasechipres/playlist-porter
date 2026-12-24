@@ -3,6 +3,26 @@
 // the importer and the page call on SpotifyClient, keeps everything in memory
 // and never touches the network.
 
+import { buildLibrary } from "./ai.js";
+import { defaultName } from "./names.js";
+
+// The bundled examples: this page's, and the Claude page's in its order.
+const EXAMPLES = [["Sunset_Drive.csv"], ["Rainy_Sunday.csv", "Sunset_Drive.csv"]];
+
+/** The example with this library code as [{fileName, name, text}], or null if
+ *  it's neither or can't be loaded. `read` resolves with a sample file's text. */
+export async function exampleFor(code, read) {
+  for (const fileNames of EXAMPLES) {
+    try {
+      const files = await Promise.all(fileNames.map(async (fileName) => ({ fileName, name: defaultName(fileName), text: await read(fileName) })));
+      if (buildLibrary(files).code === code) return files;
+    } catch {
+      // Offline or missing: the page asks for the files instead.
+    }
+  }
+  return null;
+}
+
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /** A stable, made-up track URI for a name and artist: the same input always

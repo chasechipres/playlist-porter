@@ -20,7 +20,7 @@ import {
 import { AiError, EXAMPLES, allPlaylists, buildLibrary, playlistCsv, promptText, readAnswer, readLink } from "./ai.js";
 import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
-import { DemoSpotify } from "./demo.js";
+import { DemoSpotify, exampleFor } from "./demo.js";
 import { camelot, flowOrder } from "./flow.js";
 import { applyPlan, planCsv, reportCsv } from "./importer.js";
 import { defaultName, matchPlaylist } from "./names.js";
@@ -38,7 +38,6 @@ const CLAUDE_PAGE = "https://claude.ai/artifact/RFJ2AqSjzUguaYLRAv648U";
 
 const $ = (id) => document.getElementById(id);
 const redirectUri = location.origin + location.pathname.replace(/index\.html$/, "");
-const EXAMPLE_FILES = ["Rainy_Sunday.csv", "Sunset_Drive.csv"]; // the Claude page's example library, in its order
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 let files = []; // [{file, rows, error, ...UI}]
@@ -657,25 +656,19 @@ function filesFromOtherTab(code) {
   });
 }
 
-/** The Claude page opens with the bundled examples, so its link works without
- *  any files of your own. */
+/** The bundled example a link was made from, if it was, so it comes back
+ *  without any files of your own. */
 async function filesFromExample(code) {
-  try {
-    const items = await Promise.all(
-      EXAMPLE_FILES.map(async (name) => {
-        const resp = await fetch(`sample/${name}`);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        return { file: new File([await resp.text()], name, { type: "text/csv" }) };
-      })
-    );
-    if ((await libraryOf(items)).code !== code) return null;
-    isSample = true;
-    demoApi = new DemoSpotify({ delay: 90 });
-    demoOwned = null;
-    return items.map(({ file }) => ({ file, name: defaultName(file.name) }));
-  } catch {
-    return null;
-  }
+  const example = await exampleFor(code, async (name) => {
+    const resp = await fetch(`sample/${name}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.text();
+  });
+  if (!example) return null;
+  isSample = true;
+  demoApi = new DemoSpotify({ delay: 90 });
+  demoOwned = null;
+  return example.map(({ fileName, name, text }) => ({ name, file: new File([text], fileName, { type: "text/csv" }) }));
 }
 
 /** The files a link was waiting for may just have been loaded. */

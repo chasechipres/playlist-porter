@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { DemoSpotify, demoUri } from "../docs/js/demo.js";
+import { buildLibrary, linkHash, promptText, readAnswer, readLink, readPrompt } from "../docs/js/ai.js";
+import { DemoSpotify, demoUri, exampleFor } from "../docs/js/demo.js";
 import { applyPlan, planCsv } from "../docs/js/importer.js";
 
 const sample = () => readFile(new URL("../docs/sample/Sunset_Drive.csv", import.meta.url), "utf8");
@@ -62,4 +63,21 @@ test("delay paces calls through the injected sleep", async () => {
   await api.searchTrack({ name: "A", firstArtist: "B" });
   await api.ownedPlaylists();
   assert.deepEqual(waits, [40, 40]);
+});
+
+test("a link made from either bundled example finds its files again and loads", async () => {
+  const read = (name) => readFile(new URL(`../docs/sample/${name}`, import.meta.url), "utf8");
+  for (const names of [["Sunset_Drive"], ["Rainy_Sunday", "Sunset_Drive"]]) {
+    // What the Claude page has: the CSVs, or the table this page copied.
+    const files = await Promise.all(names.map(async (n) => ({ name: n.replace("_", " "), text: await read(`${n}.csv`) })));
+    const { lib, sent } = readPrompt(promptText(buildLibrary(files), "Sort by energy"));
+    const made = readAnswer({ library: lib.code, playlists: [{ name: "Sorted", sort: ["energy"] }] }, lib, sent);
+    const link = await readLink(await linkHash(lib, sent, made.playlists));
+
+    const example = await exampleFor(link.answer.library, read);
+    assert.deepEqual(example.map((f) => f.fileName), names.map((n) => `${n}.csv`));
+    assert.deepEqual(readAnswer(link.answer, buildLibrary(example), link.sent).playlists, made.playlists);
+  }
+  assert.equal(await exampleFor("somethingelse", read), null);
+  assert.equal(await exampleFor("x", async () => { throw new Error("offline"); }), null);
 });
