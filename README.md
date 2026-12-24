@@ -51,8 +51,8 @@ Not affiliated with or endorsed by Spotify.
 ## What's tested, and what isn't
 
 - **Automated:** the AI step (the copied table, reading answers, rules, made-up or altered tracks, rebuilt CSVs through the importer's own parser, links, and 10,000 tracks in 30 playlists), CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
-- **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview.
-- **Not yet tried by hand:** the AI step's screens in a real browser, live answers from Claude, and the Claude page from an account other than its owner's. Its tests use written answers.
+- **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview On desktop, the AI step too: copying, a pasted answer, and links back with the bundled examples.
+- **Not yet tried by hand:** live answers from Claude, and the Claude page from an account other than its owner's. Its tests use written answers.
 - **Not yet verified against real Spotify:** the popup sign-in hand-off hasn't been tried end to end with a real Spotify account since it was added. Writing playlists relies on the same API client the tests cover, but a real import also depends on Spotify's live rules for development-mode apps. If the popup misbehaves, **Sign in in this tab instead** works around it; please [open an issue](https://github.com/chasechipres/playlist-porter/issues) with what you saw.
 
 ## Getting your CSVs: use Exportify
