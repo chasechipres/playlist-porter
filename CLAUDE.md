@@ -24,6 +24,14 @@ the ground rules and PR workflow below are binding.
 
 `claude-page/` is the source of a Claude artifact that shares those modules; its README says how to publish it.
 
+## Before you push
+- **Turn the hooks on in a fresh clone:** `git config core.hooksPath .githooks`. In a cloud session, also set this
+  clone's `user.name` and `user.email` to the ones in `git log`: they start as Claude's, and the hooks refuse that.
+- The `pre-push` hook then runs the attribution check and `npm test`, so a failure shows up here and not as an email to
+  the user.
+- **Leave the PR footer to CI.** Cloud sessions add an attribution footer to every PR description they write, and can't
+  take it out. The `pr-text` check removes it by itself, so don't fight it or ask anyone to.
+
 ## Keep intact
 - Nothing is written to Spotify until the user has confirmed the review. Keep `planCsv` read-only.
 - When the importer or page calls a new `SpotifyClient` method, add it to `demo.js` and to the

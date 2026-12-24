@@ -272,8 +272,8 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). In short: all
 
 Commits and pull requests carry no Claude attribution, and three guards keep it that way:
 
-- `npm install` (there are no packages; it only runs `git config core.hooksPath .githooks`) turns on the `commit-msg` hook, which refuses a message with a Claude `Co-Authored-By` line, a "Generated with Claude Code" line or a Claude session link, and an Anthropic noreply author or committer.
-- The **pr-text** workflow checks the PR title and description (a squash merge turns them into the commit on `main`) and every commit on the branch, with the same rules. To check a branch before pushing: `sh .githooks/check-commits origin/main HEAD`.
+- `npm install` (there are no packages; it only runs `git config core.hooksPath .githooks`) turns on the `commit-msg` hook, which refuses a message with a Claude `Co-Authored-By` line, a "Generated with Claude Code" line or a Claude session link, and an Anthropic author or committer. The `pre-push` hook checks the same things on every commit you push, then runs the tests.
+- The **pr-text** workflow checks the PR title and description (a squash merge turns them into the commit on `main`) and every commit on the branch, with the same rules. The footer Claude's cloud sessions add to a description by themselves is removed instead of failing the check. To check a branch by hand: `sh .githooks/check-commits origin/main HEAD`.
 - `.claude/settings.json` turns Claude Code's own commit and PR attribution off.
 
 The site is the `docs/` folder, published by GitHub Pages from `main`.
@@ -297,7 +297,7 @@ docs/
   js/app.js        page wiring: steps, preview, sign-in, review, results
 claude-page/       the page that runs inside Claude; it shares docs/js/
 tests/             node:test suites with a fake fetch; they never call Spotify
-.githooks/         commit-msg hook and the attribution checks the pr-text workflow runs
+.githooks/         commit-msg and pre-push hooks, and the attribution checks the pr-text workflow runs
 ```
 
 Run the tests with Node 20+:
