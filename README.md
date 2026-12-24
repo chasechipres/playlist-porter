@@ -268,7 +268,7 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 
 ## Development
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). In short: all changes go through squash-merged pull requests, and the CI test check must pass. If you use Claude Code here, a project hook stops it from opening a pull request for this repo until `README.md` has changed on the branch. PRs for other repos opened from the same session are not affected.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). In short: all changes go through squash-merged pull requests, and the CI test check must pass. If you use Claude Code here, a project hook stops it from opening a pull request for this repo until `README.md` has changed on the branch. PRs for other repos opened from the same session are not affected. [CLAUDE.md](CLAUDE.md) has the rules for Claude Code here, including how it should test, report progress and treat other agents.
 
 Commits and pull requests carry no Claude attribution, and three guards keep it that way:
 
