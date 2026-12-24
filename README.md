@@ -9,7 +9,7 @@
 **How it works**
 
 1. **Load:** export your playlists with [Exportify](https://exportify.net), then drop its zip or your CSVs on the page. They're read in your browser and never uploaded.
-2. **Check:** preview each playlist's track order, name it, and optionally turn on Flow order to sequence it like a DJ set.
+2. **Check:** preview each playlist's track order, name it, and optionally have Claude split or regroup it, or turn on Flow order to sequence it like a DJ set.
 3. **Import:** sign in with your own Spotify app, look over the review of every change, then write the playlists to Spotify.
 
 <p align="center"><img src="media/hero-dark.png" width="680" alt="The playlist-porter page: its logo, the tagline, and an energy curve that builds, peaks and eases off, with each track's dot coloured by its musical key."></p>
@@ -30,6 +30,7 @@ Not affiliated with or endorsed by Spotify.
 - **Private by design.** CSVs are read in the browser, the zip from Exportify is unzipped in the browser, and the page talks only to Spotify. No analytics, no backend.
 - **Bring your own Spotify app.** Sign-in uses OAuth Authorization Code with PKCE, so there's no client secret to paste or leak. The page walks you through the two-minute setup.
 - **Flow order.** Re-sequences a playlist like a DJ set: each next track is in a compatible key on the Camelot wheel and within about 6% BPM, while Spotify's Energy values shape a build, a peak and a cool-down. The preview draws the curve, with each track coloured by its key.
+- **Rework with Claude, without editing CSVs.** Say "split this by mood" or "45 minutes for the gym", paste the copied list into Claude, and paste its answer back. Claude answers with track numbers and the page rebuilds the playlists from your own rows, so it can't add a song or change a link.
 - **Nothing changes until you confirm.** A review lists every playlist to create or update, every name-search match, and every song that would be removed. Updating an existing playlist keeps songs you added in Spotify after the export, unless you choose to replace it exactly.
 - **Small and dependency-free.** Plain HTML, CSS and ES modules, no build step, a `node:test` suite that never calls Spotify, and CI on every pull request.
 
@@ -49,8 +50,9 @@ Not affiliated with or endorsed by Spotify.
 
 ## What's tested, and what isn't
 
-- **Automated:** CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
+- **Automated:** the AI step (the copied table, reading answers, rules, made-up or altered tracks, rebuilt CSVs through the importer's own parser, links, and 10,000 tracks in 30 playlists), CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
 - **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview.
+- **Not yet tried by hand:** the AI step's screens in a real browser, and live answers from Claude. Its tests use written answers.
 - **Not yet verified against real Spotify:** the popup sign-in hand-off hasn't been tried end to end with a real Spotify account since it was added. Writing playlists relies on the same API client the tests cover, but a real import also depends on Spotify's live rules for development-mode apps. If the popup misbehaves, **Sign in in this tab instead** works around it; please [open an issue](https://github.com/chasechipres/playlist-porter/issues) with what you saw.
 
 ## Getting your CSVs: use Exportify
@@ -70,9 +72,7 @@ Exportify has no settings: audio features are always included when Spotify retur
 
 Exportify names each file after its playlist with spaces replaced by underscores (`Road Trip` becomes `Road_Trip.csv`). You don't need to rename anything: playlist-porter treats underscores and spaces as the same when it looks for your existing playlists, and suggests `Road Trip` as the name for a new one. See [Updating existing playlists](#updating-existing-playlists).
 
-These columns let you re-sort a library by mood, not just by artist. For example, use Genres to pick a family (trap, R&B/pop, hyperpop…), then Valence and Energy to split hype tracks from moody ones, song by song. Do the sorting with a spreadsheet, a script or an AI chat, save each group as its own CSV, then import them all with playlist-porter.
-
-The page suggests this between exporting and loading: give a CSV to an AI chat to split a big playlist into smaller ones, sort it, or regroup it by mood, then come back with the results. Keep the `Track URI` column so every track is added exactly, without a name search.
+These columns let you re-sort a library by mood, not just by artist. For example, use Genres to pick a family (trap, R&B/pop, hyperpop…), then Valence and Energy to split hype tracks from moody ones, song by song. [Rework with Claude](#rework-with-claude) does that inside the page. You can also do it in a spreadsheet or a script: save each group as its own CSV and keep the `Track URI` column, so every track is added exactly, without a name search.
 
 **Why playlist-porter can't export these itself:** Spotify closed its audio-features endpoint to new developer apps in November 2024. In February 2026 it also removed the bulk artist lookup that genres come from for development-mode apps. Exportify still calls both, through its own long-standing app that every Exportify user signs in to. Your own new app (see below) can't make those calls. Exportify's access is up to Spotify and could end at any time. playlist-porter doesn't depend on it, because importing only needs the `Track URI` column.
 
@@ -82,6 +82,7 @@ The page suggests this between exporting and loading: give a CSV to an AI chat t
 - One CSV becomes one playlist. Its name starts as the file name with underscores as spaces, and you can edit it. Drop Exportify's **Export All** zip, several CSVs, or pick a whole folder.
 - **Updates instead of duplicating**: if you already own a playlist with a matching name (underscores and spaces count as the same), it's updated rather than duplicated. A new playlist is created only when no name matches.
 - **Safe updates**: by default, songs you added to that playlist in Spotify after the export are kept, after the CSV's tracks. You can choose to replace its tracks with exactly the CSV's instead. See [Updating existing playlists](#updating-existing-playlists).
+- **Rework with Claude** (optional): split, sort, trim or regroup the loaded playlists by asking in plain words (see [Rework with Claude](#rework-with-claude)).
 - **Preview and review before writing**: open any file's preview to see its track order, with tracks that will be matched by name search marked. Clicking **Import** first shows a review of every playlist to be created or updated, the name-search matches, and any songs that will be removed. Nothing changes in Spotify until you click **Write to Spotify**.
 - **Results screen**: a link to each created or updated playlist, with track counts, and the skipped-rows report.
 - New playlists are **private** by default, with a checkbox to make them public.
@@ -148,6 +149,7 @@ The page has three steps, **Load**, **Check** and **Import**, with a slim progre
 1. Open https://chasechipres.github.io/playlist-porter/. To look around first, click **See an example**, then **Continue** and **Run a demo import** to walk through the whole flow without Spotify.
 2. **Load**: export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet. The page moves on to **Check**.
 3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count (and, once you're signed in, the cover of the playlist it will update). Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
+   To change the playlists first, open **Rework with Claude** (see [below](#rework-with-claude)).
 4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with the energy curve, key colours, and each track's Camelot key and BPM. Click **Continue**.
 5. **Import**: tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
 6. Click **Import**. The first time, the page asks you to set up your app (see above). Then it opens Spotify's sign-in in a small window, so the files you loaded stay on the page. Once signed in, each file shows which of your playlists it will update.
@@ -182,6 +184,28 @@ An update makes the playlist the CSV's tracks, in the CSV's order (or flow order
 "After the export" compares each song's **added** date in the playlist with the CSV file's date. For a CSV inside a zip, that's the zip's date, which is when you downloaded the export. It doesn't use Exportify's `Added At` column, because that's the date in the playlist the CSV came from: after re-sorting songs into new mood CSVs, it says nothing about the playlist being updated. If either date is unknown, the song is kept. Local files in the playlist are always removed, because Spotify's API can't add them back; the review counts them separately. The playlist still can't go over 10,000 tracks, so kept songs stop at the cap.
 
 Either way, the review shows how many songs will be removed from each playlist before anything is written, and the **Write to Spotify** button names the number. Tracks are written with `PUT /playlists/{id}/items` for the first 100 and appended in batches of 100.
+
+### Rework with Claude
+
+In **Check**, open **Rework with Claude** to split, sort, trim or regroup what you loaded. You need a Claude account, and it counts toward your own plan. No CSV has to be edited, saved or uploaded.
+
+1. Pick an example (**Split by mood**, **Gym set**, **Road trip**, **By decade**, **Tidy up**, **Quiet focus**) or type what you want. With several playlists loaded, choose which to include.
+2. Click **Copy for Claude**, then **Open Claude**. Paste and send.
+3. Copy Claude's answer and paste it under the button. The new playlists replace the ones you included; the others stay. **Undo** brings the originals back.
+
+To adjust the result, ask Claude for a change in the same chat and paste the new answer. Flow order is switched off when an answer loads, so Claude's order is kept; tick it again to sequence the new playlists.
+
+**Claude can't add or alter tracks.** The copied text numbers every track, and an answer can only list those numbers or give rules such as "energy at least 0.7, sorted by BPM", which the page works out itself. Each playlist is then rebuilt from your original CSV rows, with every column. A number that isn't in your list is dropped and counted, and an answer made for other playlists is refused. Claude can still misjudge a song's mood, so look at the previews.
+
+**What Claude sees:** your request, the playlist names, and each track's name, artists, genres, year, date added, length, BPM, key, energy, mood, danceability and popularity. Track links and the name of whoever added a track are left out. The page itself sends nothing: you paste the text. It was written for Claude, but another AI chat that follows the format works too.
+
+**Big libraries:** a chat message has a size limit, so above about 3,000 tracks the page suggests including fewer playlists.
+
+#### The Claude page
+
+[`claude-page/`](claude-page/) is a page that runs inside Claude and does the same in one place: drop the Exportify zip (or paste what the site copied), ask, preview the playlists, then click **Open in playlist-porter**. That link carries the playlist names and track numbers after the `#`, which browsers don't send to any server. If playlist-porter is still open in another tab of the same browser, the new tab gets your files from it; otherwise it asks for the same zip or CSVs again. Bigger libraries are handled in batches.
+
+The site doesn't link to the Claude page yet. Claude's [help page on sharing](https://support.claude.com/en/articles/9547008-share-artifacts) says the parts of a shared page that use Claude don't work for people outside its owner's account, so visitors use the copy and paste way above.
 
 ### Flow order
 
@@ -256,7 +280,7 @@ The site is the `docs/` folder, published by GitHub Pages from `main`.
 docs/
   index.html, style.css
   favicon.svg, og.png   logo and share image (og.png is rendered from tools/og-image.svg)
-  sample/          the "See an example" playlist
+  sample/          the "See an example" playlist, and a second one for the Claude page
   js/csv.js        CSV parsing
   js/auth.js       PKCE sign-in and token refresh
   js/spotify.js    API calls, retry, search matching
@@ -267,7 +291,9 @@ docs/
   js/importer.js   rows -> plan (create, or update keeping or replacing) -> write; batching, parts, report
   js/viz.js        key colours, the energy curve, cover thumbnails and generated tiles
   js/demo.js       the pretend Spotify behind the example's demo import
+  js/ai.js         the AI step: table and prompt, checking an answer, rebuilding CSVs, the link back
   js/app.js        page wiring: steps, preview, sign-in, review, results
+claude-page/       the page that runs inside Claude; it shares docs/js/
 tests/             node:test suites with a fake fetch; they never call Spotify
 .githooks/         commit-msg hook and the attribution checks the pr-text workflow runs
 ```

@@ -60,7 +60,8 @@
       <div class="step-body"><div class="step-inner">
         <p>Export your playlists with Exportify, then drop the zip or CSVs below.</p>
         <div class="row"><a class="button" href="https://exportify.net" target="_blank" rel="noopener">Open Exportify</a></div>
-        <p class="aside"><strong>Optional: work on it with AI first.</strong> Give a CSV to an AI chat to split a big playlist into smaller ones, sort it or regroup it by mood. Keep the <code>Track URI</code> column, save the results as CSVs, then come back here.</p>
+        <p class="aside"><strong>Optional: rework them with Claude.</strong> Once they're loaded, step 2 can hand them to Claude to split, sort or regroup, and load its answer. There are no CSVs to edit.</p>
+        <p id="ai-waiting" class="note" role="status" hidden>Claude's playlists are ready. Drop the same Exportify zip or CSVs you gave Claude, and they'll be rebuilt from your files. <button type="button" id="ai-forget" class="link">Forget them</button></p>
         <div id="drop" class="drop">
           <p>Drop Exportify's zip or your CSVs here</p>
           <div class="row">
@@ -78,8 +79,8 @@
           <ol class="steps">
             <li>On <a href="https://exportify.net" target="_blank" rel="noopener">exportify.net</a>, click <strong>Get Started</strong> and sign in with Spotify. Exportify uses its own Spotify app, so it doesn't need yours.</li>
             <li>Click <strong>Export All</strong> for one zip of every playlist (<code>spotify_playlists.zip</code>), or <strong>Export</strong> for just one.</li>
-            <li>Optional: change the CSVs with AI or a spreadsheet, for example to split a playlist or sort it. Each CSV you save becomes one playlist.</li>
             <li>Drop it here. Exportify includes the Tempo, Key, Mode and Energy that Flow order uses: there's nothing to turn on.</li>
+            <li>Optional: change the playlists with Claude in step 2, or edit the CSVs in a spreadsheet before you load them. Each CSV becomes one playlist.</li>
           </ol>
           <p>Any CSV with a <code>Track URI</code> or <code>Track Name</code> column works too. Files are read in your browser and never uploaded. Importing needs <strong>Spotify Premium</strong>.</p>
         </details>
@@ -91,6 +92,30 @@
       <h2 id="s2"><button type="button" class="step-head" data-goto="2"><span class="num">2</span> Check <span class="step-line" id="check-line"></span></button></h2>
       <div class="step-body"><div class="step-inner">
         <p id="summary" class="summary" aria-live="polite"></p>
+        <p id="ai-result" class="note" role="status" hidden><span id="ai-result-text"></span> <button type="button" id="ai-undo" class="link">Undo</button></p>
+        <details id="ai" class="ai-box" hidden>
+          <summary><strong>Rework with Claude</strong>: split, sort or regroup before importing (optional)</summary>
+          <div id="ai-examples" class="chips"></div>
+          <textarea id="ai-request" rows="3" aria-label="What should Claude do with your playlists?" placeholder="Pick an example, or say what you'd like: “split Road Trip into day and night”"></textarea>
+          <details id="ai-sources" class="how" hidden>
+            <summary id="ai-count"></summary>
+            <div id="ai-source-list"></div>
+          </details>
+          <p id="ai-size" class="hint" hidden></p>
+          <div class="row"><button type="button" id="ai-copy">Copy for Claude</button></div>
+          <textarea id="ai-manual" class="code" rows="4" readonly aria-label="Text to copy for Claude" hidden></textarea>
+          <div id="ai-paste" hidden>
+            <p><span id="ai-copied" role="status">Copied.</span> <a id="ai-open" class="button" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude</a></p>
+            <p class="hint">Paste it into the message box and send. When Claude has answered, copy its answer and paste it here:</p>
+            <textarea id="ai-answer" class="code" rows="3" spellcheck="false" aria-label="Claude's answer" placeholder="Paste Claude's answer here"></textarea>
+          </div>
+          <p id="ai-message" class="field-error" role="alert" hidden></p>
+          <details class="how">
+            <summary>What does Claude see, and can it get tracks wrong?</summary>
+            <p>What you paste has your request, playlist names and a line per track: name, artists, genres, year, date added, length, BPM, key and Exportify's audio scores. It leaves out the Spotify links and who added each track. This page sends nothing itself. You need a Claude account; any other AI chat that can answer in the same form works too.</p>
+            <p>Claude answers with track numbers, and this page rebuilds the playlists from your own CSV rows. So it can't add a song you don't have or change a link. It can still judge a song's mood wrongly, so check the previews.</p>
+          </details>
+        </details>
         <div class="flow-box">
           <label class="check"><input id="flow" type="checkbox"> <span><strong>Flow order</strong>: sequence each playlist like a DJ set</span></label>
           <div id="flow-settings" hidden>

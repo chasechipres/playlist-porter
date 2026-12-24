@@ -29,7 +29,7 @@ Thanks for helping. This is a small, dependency-free project, and the rules belo
 - **No Claude attribution.** Commit messages, PR titles and PR descriptions carry no `Co-Authored-By` lines for Claude or Anthropic, no "Generated with Claude Code" lines and no Claude session links, and no commit is authored by an Anthropic noreply address. The `commit-msg` hook in `.githooks/` refuses such commits, and the **pr-text** check fails a PR that has them. To check a branch before pushing: `sh .githooks/check-commits origin/main HEAD`.
 - **No dependencies, no build step.** The site is plain HTML, CSS and ES modules in `docs/`, and the tests use Node's built-in `node:test`. Please don't add a package unless there's no reasonable alternative, and discuss it in an issue first.
 - **Never call Spotify from tests.** Use the fakes in `tests/helpers.js` (`fakeFetch`, `FakeClient`, `FakeAuth`).
-- **Keep user data in the browser.** Nothing may send CSV contents, tokens or Client IDs anywhere except Spotify's own endpoints. No analytics or third-party scripts.
+- **Keep user data in the browser.** Nothing may send CSV contents, tokens or Client IDs anywhere except Spotify's own endpoints. No analytics or third-party scripts. **Copy for Claude** keeps to this: it fills the clipboard, and the visitor decides where to paste it.
 - **Respect Spotify's current API rules.** As of 2026, development-mode apps use `POST /me/playlists` and `/playlists/{id}/items`, search returns at most 10 results, and audio features and bulk artist lookups are unavailable. Check the [Web API changelog](https://developer.spotify.com/documentation/web-api/references/changes) before relying on an endpoint.
 
 ## Trying the page locally

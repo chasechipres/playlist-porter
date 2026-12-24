@@ -1,5 +1,6 @@
 // Page wiring. The order of events:
-//   1. load files (no account needed) and check them: names, flow order, preview
+//   1. load files (no account needed) and check them: names, flow order, preview;
+//      optionally hand them to Claude and load the playlists it answers with
 //   2. Import: set up the Spotify app and sign in only now, if needed
 //   3. plan (read-only) and show a review
 //   4. write to Spotify only after the user confirms, then show the results
@@ -16,6 +17,7 @@ import {
   makeVerifier,
   saveClientId,
 } from "./auth.js";
+import { AiError, EXAMPLES, allPlaylists, buildLibrary, playlistCsv, promptText, readAnswer, readLink } from "./ai.js";
 import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
 import { DemoSpotify } from "./demo.js";
@@ -28,9 +30,15 @@ import { energyPoints, keyHue, pickImage, placeholderCover, smoothPath } from ".
 const PKCE_KEY = "playlist-porter:pkce"; // sign-in in this tab (fallback)
 const POPUP_KEY = "playlist-porter:popup-state"; // sign-in running in a popup
 const AUTH_CHANNEL = "playlist-porter:auth"; // popup -> this page
+const FILES_CHANNEL = "playlist-porter:files"; // a tab with files loaded -> the tab a Claude page link opened
+
+// The Claude page's address, once it works for visitors (see claude-page/README.md). While it's
+// empty the page sends people to an ordinary Claude chat, which takes the same copied text.
+const CLAUDE_PAGE = "";
 
 const $ = (id) => document.getElementById(id);
 const redirectUri = location.origin + location.pathname.replace(/index\.html$/, "");
+const EXAMPLE_FILES = ["Rainy_Sunday.csv", "Sunset_Drive.csv"]; // the Claude page's example library, in its order
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 let files = []; // [{file, rows, error, ...UI}]
@@ -46,6 +54,10 @@ let isSample = false; // the bundled example is loaded: its import is a demo
 let demoApi = null; // the pretend Spotify the example imports into
 let demoOwned = null; // its playlists, once listed
 let importLine = ""; // step 3's one-line summary once something was written
+let ai = null; // what was last copied for Claude: {lib, sent, before: [{file, name}]}
+let aiApplied = false; // the loaded playlists are Claude's, so they can be undone
+let flowBeforeAi = false; // whether Flow order was on before that
+let aiWaiting = null; // {answer, sent} from a link, until the files it was made from are loaded
 
 function store(storage) {
   // Storage can throw in some privacy modes; fall back to memory.
@@ -165,7 +177,10 @@ function render() {
   $("sample-note").hidden = !isSample;
   $("to-import").disabled = running || !importable;
 
-  // Step 2: the files.
+  // Step 2: the AI step and the files.
+  $("ai").hidden = !list.length;
+  for (const el of document.querySelectorAll("#ai button, #ai textarea, #ai input")) el.disabled = running;
+  $("ai-undo").disabled = running;
   const summary = summarize(list.map((f) => f.rows));
   $("summary").textContent = summaryText(summary);
   $("flow").disabled = running;
@@ -230,24 +245,36 @@ async function selectFiles(list, { sample = false } = {}) {
   isSample = sample;
   demoApi = sample ? new DemoSpotify({ delay: 90 }) : null;
   demoOwned = null;
-  importLine = "";
+  ai = null;
+  aiApplied = false;
   const { csvs, errors } = await collectCsvs([...list]);
+  await showFiles(csvs.map((file) => ({ file })));
+  const problems = errors.map((e) => `${e.name}: ${e.message}`);
+  if (!files.length && list.length && !errors.length) problems.push("No .csv or .zip files in that selection.");
+  $("load-errors").textContent = problems.join(" ");
+  $("load-errors").hidden = !problems.length;
+  if (aiWaiting && usable().length) await applyWaiting();
+}
+
+/** List playlist CSVs in step 2: [{file, name?}], where `name` replaces the
+ *  default from the file name. */
+async function showFiles(items) {
+  importLine = "";
   files = await Promise.all(
-    csvs.map(async (file) => {
+    items.map(async ({ file, name }) => {
       try {
-        return { file, rows: readRows(await file.text(), file.name) };
+        const text = await file.text();
+        return { file, name, text, rows: readRows(text, file.name) };
       } catch (e) {
         return { file, error: e.message };
       }
     })
   );
-  const problems = errors.map((e) => `${e.name}: ${e.message}`);
-  if (!files.length && list.length && !errors.length) problems.push("No .csv or .zip files in that selection.");
-  $("load-errors").textContent = problems.join(" ");
-  $("load-errors").hidden = !problems.length;
 
   plans = null;
   $("results").hidden = true;
+  $("ai-result").hidden = !aiApplied;
+  if (!ai) resetAi();
   const ul = $("file-list");
   const pickers = $("start-pickers");
   ul.replaceChildren();
@@ -265,12 +292,12 @@ async function selectFiles(list, { sample = false } = {}) {
     }
     // Editable name for a new playlist; it's also what's matched against the
     // user's existing playlists.
-    f.nameInput = Object.assign(document.createElement("input"), { type: "text", className: "name-input", value: defaultName(f.file.name) });
+    f.nameInput = Object.assign(document.createElement("input"), { type: "text", className: "name-input", value: f.name ?? defaultName(f.file.name) });
     f.nameInput.setAttribute("aria-label", `Playlist name for ${f.file.name}`);
     f.nameInput.addEventListener("input", changed);
     f.target = Object.assign(document.createElement("div"), { className: "target" });
     // The example has no Spotify links on purpose: it's never imported.
-    f.searchCount = sample ? 0 : f.rows.filter((r) => !r.uri && r.name).length;
+    f.searchCount = isSample ? 0 : f.rows.filter((r) => !r.uri && r.name).length;
     f.details = Object.assign(document.createElement("details"), { className: "preview" });
     f.details.append(document.createElement("summary"), Object.assign(document.createElement("div"), { className: "chart" }), document.createElement("ol"));
     f.details.addEventListener("toggle", () => renderPreview(f));
@@ -286,10 +313,11 @@ async function selectFiles(list, { sample = false } = {}) {
     row.append(f.startLabel, f.start);
     pickers.append(row);
   }
+  renderAiSources();
   if (usable().length) step = 2;
   render();
   if (step === 2) $("step-check").scrollIntoView({ behavior: "smooth", block: "nearest" });
-  if (!sample) loadOwned();
+  if (!isSample) loadOwned();
 }
 
 /** The bundled example: one playlist with tempo, key, mode and energy, shown
@@ -458,6 +486,230 @@ async function drawHero() {
     // The hero is decoration: the page works without it.
   }
 }
+
+// ---------- Step 2: rework the playlists with Claude ----------
+// The page sends nothing. It copies a numbered table for the visitor to paste
+// into Claude, and reads the track numbers that come back (see ai.js).
+
+/** The library as it's loaded now, with the names in the fields. */
+const currentLibrary = () => buildLibrary(usable().map((f) => ({ name: nameOf(f) || defaultName(f.file.name), text: f.text })));
+
+function aiMessage(text) {
+  $("ai-message").textContent = text;
+  $("ai-message").hidden = !text;
+}
+
+function resetAi() {
+  $("ai-paste").hidden = true;
+  $("ai-answer").value = "";
+  aiMessage("");
+}
+
+/** Which playlists to include, when there's more than one. */
+function renderAiSources() {
+  const list = usable();
+  $("ai-sources").hidden = list.length < 2;
+  $("ai-source-list").replaceChildren(
+    ...list.map((f) => {
+      const label = Object.assign(document.createElement("label"), { className: "check" });
+      f.aiBox = Object.assign(document.createElement("input"), { type: "checkbox", checked: true });
+      f.aiBox.addEventListener("change", renderAiCount);
+      label.append(f.aiBox, " ", Object.assign(document.createElement("span"), { textContent: `${nameOf(f)} (${plural(f.rows.length, "track")})` }));
+      return label;
+    })
+  );
+  renderAiCount();
+}
+
+function renderAiCount() {
+  const chosen = usable().filter((f) => f.aiBox?.checked);
+  const tracks = chosen.reduce((n, f) => n + f.rows.length, 0);
+  $("ai-count").textContent = `Playlists to include: ${chosen.length} of ${usable().length}`;
+  $("ai-size").textContent = tracks > 3000 ? `${tracks.toLocaleString()} tracks is a lot for one chat message. Include fewer playlists if Claude says it's too long.` : "";
+  $("ai-size").hidden = tracks <= 3000;
+}
+
+async function copyForClaude() {
+  const lib = currentLibrary();
+  const sent = allPlaylists(lib).filter((p) => usable()[p - 1].aiBox.checked);
+  const request = $("ai-request").value.trim();
+  if (!request) {
+    aiMessage("Say what you'd like first, or pick an example.");
+    $("ai-request").focus();
+    return;
+  }
+  if (!sent.length) return aiMessage("Include at least one playlist.");
+  ai = { lib, sent, before: usable().map((f) => ({ file: f.file, name: f.nameInput.value })) };
+  aiMessage("");
+  const text = promptText(lib, request, { sent });
+  try {
+    await navigator.clipboard.writeText(text);
+    $("ai-manual").hidden = true;
+  } catch {
+    // No clipboard access: show the text to copy by hand.
+    $("ai-manual").value = text;
+    $("ai-manual").hidden = false;
+    $("ai-manual").select();
+  }
+  $("ai-copied").textContent = $("ai-manual").hidden ? "Copied." : "Your browser didn't allow copying, so copy the text above yourself.";
+  $("ai-paste").hidden = false;
+  $("ai-open").focus();
+}
+
+/** Load the playlists an answer describes, in place of the ones it was made
+ *  from. Playlists that weren't sent stay as they are. */
+async function applyAnswer(answer, { lib, sent, before }) {
+  const result = readAnswer(answer, lib, sent);
+  // The oldest date of the files used, so "keep songs added since the export"
+  // keeps at least as much as it would have.
+  const lastModified = Math.min(...sent.map((p) => before[p - 1].file.lastModified));
+  const made = result.playlists.map(({ name, tracks }) => ({
+    name,
+    file: new File([playlistCsv(lib, tracks)], `${name}.csv`, { type: "text/csv", lastModified }),
+  }));
+  const rest = before.filter((_, i) => !sent.includes(i + 1));
+  ai = { lib, sent, before };
+  if (!aiApplied) flowBeforeAi = flowOn();
+  aiApplied = true;
+  aiWaiting = null;
+  $("ai-waiting").hidden = true;
+  $("flow").checked = false; // it would undo the order that was asked for
+  const count = result.playlists.reduce((n, p) => n + p.tracks.length, 0);
+  $("ai-result-text").textContent = [
+    `Claude's version is loaded: ${plural(made.length, "playlist")}, ${plural(count, "track")}, all from your own files.`,
+    result.unused ? `${plural(result.unused, "track")} from the originals ${result.unused === 1 ? "isn't" : "aren't"} in any of them.` : "",
+    result.unknown ? `${plural(result.unknown, "track number")} in the answer matched nothing of yours and ${result.unknown === 1 ? "was" : "were"} left out.` : "",
+    result.empty.length ? `Left out because no tracks fit: ${result.empty.join(", ")}.` : "",
+    rest.length ? `${plural(rest.length, "other playlist")} stayed as ${rest.length === 1 ? "it was" : "they were"}.` : "",
+  ].filter(Boolean).join(" ");
+  // The paste box stays: Claude can be asked for another version in the same chat.
+  $("ai-answer").value = "";
+  aiMessage("");
+  $("ai").open = false;
+  await showFiles([...made, ...rest]);
+}
+
+async function readPasted() {
+  const text = $("ai-answer").value;
+  if (!text.trim() || running || !ai) return;
+  try {
+    // A copied link from the Claude page works here too.
+    const link = await readLink(text);
+    await applyAnswer(link?.answer ?? text, link ? { ...ai, sent: link.sent } : ai);
+  } catch (e) {
+    if (!(e instanceof AiError)) throw e;
+    aiMessage(e.message);
+  }
+}
+
+async function undoAi() {
+  if (running || !ai) return;
+  aiApplied = false;
+  $("flow").checked = flowBeforeAi;
+  await showFiles(ai.before);
+}
+
+/** Someone came back from the Claude page: the link has the new playlists as
+ *  track numbers, so the CSVs they're made of are needed too. Another open tab
+ *  may still have them; if not, ask for the files again. */
+async function handleLink() {
+  if (!location.hash.startsWith("#ai=")) return;
+  const hash = location.hash;
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    aiWaiting = await readLink(hash);
+    if (!aiWaiting) throw new AiError("That link is incomplete. Go back to the Claude page and open it again, or copy the answer instead.");
+    const { library } = aiWaiting.answer;
+    const before = (await filesFromHere(library)) ?? (await filesFromOtherTab(library)) ?? (await filesFromExample(library));
+    if (before) {
+      await applyAnswer(aiWaiting.answer, { lib: await libraryOf(before), sent: aiWaiting.sent, before });
+      return;
+    }
+  } catch (e) {
+    if (!(e instanceof AiError)) throw e;
+    aiWaiting = null;
+    $("load-errors").textContent = e.message;
+    $("load-errors").hidden = false;
+  }
+  $("ai-waiting").hidden = !aiWaiting;
+  goTo(1);
+}
+
+const libraryOf = async (items) =>
+  buildLibrary(await Promise.all(items.map(async ({ file, name }) => ({ name: name ?? defaultName(file.name), text: await file.text() }))));
+
+/** The files this tab has loaded or last copied, if they're the ones. */
+function filesFromHere(code) {
+  if (ai?.lib.code === code) return ai.before;
+  return usable().length && currentLibrary().code === code ? usable().map((f) => ({ file: f.file, name: f.nameInput.value })) : null;
+}
+
+function filesFromOtherTab(code) {
+  return new Promise((done) => {
+    const id = makeState();
+    const timer = setTimeout(() => done(null), 1000);
+    filesWanted = (data) => {
+      if (data.reply !== id) return;
+      clearTimeout(timer);
+      done(data.items.map(({ fileName, text, lastModified, name }) => ({ name, file: new File([text], fileName, { type: "text/csv", lastModified }) })));
+    };
+    filesChannel.postMessage({ want: code, id });
+  });
+}
+
+/** The Claude page opens with the bundled examples, so its link works without
+ *  any files of your own. */
+async function filesFromExample(code) {
+  try {
+    const items = await Promise.all(
+      EXAMPLE_FILES.map(async (name) => {
+        const resp = await fetch(`sample/${name}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return { file: new File([await resp.text()], name, { type: "text/csv" }) };
+      })
+    );
+    if ((await libraryOf(items)).code !== code) return null;
+    isSample = true;
+    demoApi = new DemoSpotify({ delay: 90 });
+    demoOwned = null;
+    return items.map(({ file }) => ({ file, name: defaultName(file.name) }));
+  } catch {
+    return null;
+  }
+}
+
+/** The files a link was waiting for may just have been loaded. */
+async function applyWaiting() {
+  const before = usable().map((f) => ({ file: f.file, name: f.nameInput.value }));
+  const lib = currentLibrary();
+  if (lib.code !== aiWaiting.answer.library) {
+    $("load-errors").textContent = "These aren't the files Claude worked on, so its changes are still waiting. Load the same Exportify zip or CSVs, or continue with these as they are.";
+    $("load-errors").hidden = false;
+    goTo(1); // where that message and the drop zone are
+    return;
+  }
+  try {
+    await applyAnswer(aiWaiting.answer, { lib, sent: aiWaiting.sent, before });
+  } catch (e) {
+    if (!(e instanceof AiError)) throw e;
+    aiWaiting = null;
+    $("ai-waiting").hidden = true;
+    $("load-errors").textContent = e.message;
+    $("load-errors").hidden = false;
+    goTo(1);
+  }
+}
+
+// Tabs of this page, in this browser only, ask each other for loaded files.
+let filesWanted = null;
+const filesChannel = new BroadcastChannel(FILES_CHANNEL);
+filesChannel.onmessage = async ({ data }) => {
+  if (data?.reply) return filesWanted?.(data);
+  const items = data?.want && !isSample ? filesFromHere(data.want) : null;
+  if (!items) return;
+  const plain = items.map(async ({ file, name }) => ({ name, fileName: file.name, lastModified: file.lastModified, text: await file.text() }));
+  filesChannel.postMessage({ reply: data.id, items: await Promise.all(plain) });
+};
 
 // ---------- Theme ----------
 
@@ -953,6 +1205,25 @@ $("flow").addEventListener("change", changed);
 $("public").addEventListener("change", changed);
 for (const el of document.querySelectorAll('input[name="mode"]')) el.addEventListener("change", changed);
 $("import").addEventListener("click", startImport);
+$("ai-examples").append(
+  ...EXAMPLES.map(({ label, request }) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "secondary chip", textContent: label });
+    b.addEventListener("click", () => {
+      $("ai-request").value = request;
+      aiMessage("");
+    });
+    return b;
+  })
+);
+$("ai-copy").addEventListener("click", copyForClaude);
+$("ai-open").href = CLAUDE_PAGE || "https://claude.ai/new";
+$("ai-answer").addEventListener("input", readPasted);
+$("ai-undo").addEventListener("click", undoAi);
+$("ai-forget").addEventListener("click", () => {
+  aiWaiting = null;
+  $("ai-waiting").hidden = true;
+});
+window.addEventListener("hashchange", handleLink);
 $("sample").addEventListener("click", loadSample);
 $("load-own").addEventListener("click", () => goTo(1));
 $("to-import").addEventListener("click", () => goTo(3));
@@ -969,4 +1240,5 @@ if (!(await handleRedirect())) {
   renderTheme();
   render();
   drawHero();
+  await handleLink();
 }
