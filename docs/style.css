@@ -217,6 +217,25 @@ details.how p:last-child { margin-bottom: 0; }
   #flow-settings { margin-left: 0; }
 }
 
+/* Step 2: rework with Claude */
+.ai-box { margin: 18px 0; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
+.ai-box > summary { cursor: pointer; }
+.ai-box[open] > summary { margin-bottom: 12px; }
+.ai-box > :last-child { margin-bottom: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+button.chip { padding: 5px 14px; font-weight: 600; font-size: var(--fs-small); }
+textarea {
+  display: block; width: 100%; padding: 9px 12px; resize: vertical;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--raised); color: var(--text); font: inherit;
+}
+textarea.code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--fs-small); }
+textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#ai-source-list { max-height: 220px; overflow-y: auto; }
+#ai-source-list .check { font-size: var(--fs-small); color: var(--text); }
+#ai-copied { margin-right: 8px; }
+.ai-backup { font-size: var(--fs-small); margin: 18px 0 8px; }
+
 .file-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: var(--fs-small); }
 .file-list > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
 .file-list > li:first-child { border-top: 0; }

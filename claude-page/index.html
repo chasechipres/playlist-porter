@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playlist rework</title>
+<meta name="claude:search" content="Rework Spotify playlists by asking Claude in plain words: split by mood, build a gym set, sort by decade, remove repeats. Drop an Exportify zip or CSVs, or paste from playlist-porter, tap an example request, preview each new playlist as an energy curve, then open the result in playlist-porter to import it. Dark charcoal and green, like playlist-porter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf9,#121212);--band:light-dark(#e6f3ea,#17251b);--raised:light-dark(#fff,#242424);--ink:light-dark(#121212,#fff);--soft:light-dark(#5e5e5a,#a7a7a7);--line:light-dark(#d9d9d3,#333);--go:light-dark(#12803e,#1ed760);--on-go:light-dark(#fff,#000);--bad:light-dark(#b42318,#f3727f);
+--head:"Space Grotesk",ui-sans-serif,system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header,main,.back>div{max-width:1160px;margin:0 auto;padding-inline:max(16px,3vw)}
+header{padding-block:26px 6px}
+h1{font:700 clamp(30px,5vw,42px)/1.05 var(--head);letter-spacing:-.03em;margin:0 0 8px}
+h2{font:600 20px/1.2 var(--head);letter-spacing:-.015em;margin:0 0 10px}
+h3{font:600 18px/1.25 var(--head);margin:0}
+p{margin:0 0 10px;max-width:68ch}.soft{color:var(--soft);font-size:14px}.bad{color:var(--bad)}
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px 40px;padding-block:20px 130px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+section{align-self:start}section+section h2{margin-top:0}
+.block{margin-bottom:26px}
+button,.pick,a.go{font:inherit;font-weight:600;font-size:15px;line-height:1.2;min-height:44px;padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button:hover,.pick:hover{border-color:var(--soft)}
+.main,a.go{background:var(--go);border-color:var(--go);color:var(--on-go)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.pick:focus-within{outline:2px solid var(--go);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.chips button{font-size:14px;padding:8px 14px}
+textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+textarea{resize:vertical;display:block}
+#chat{background:var(--band);border-radius:14px;padding:16px;margin-top:14px}a{color:var(--go)}a.go{color:var(--on-go)}
+.drop{border:1.5px dashed var(--line);border-radius:14px;padding:16px}.drop.over{border-color:var(--go);background:var(--band)}
+.pick{position:relative}.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+#lists{list-style:none;margin:10px 0 0;padding:0;max-height:260px;overflow:auto}
+#lists label{display:flex;gap:10px;align-items:center;min-height:36px}#lists input{accent-color:var(--go);width:18px;height:18px;flex:none}
+#lists span:last-child{margin-left:auto;color:var(--soft);font-size:14px;white-space:nowrap}
+#cards{display:grid;gap:22px;margin-top:14px}
+article{border-top:1px solid var(--line);padding-top:14px}
+article .top{display:flex;gap:10px;align-items:center}
+article input[type=text]{font:600 18px/1.3 var(--head);background:transparent;border-color:transparent;padding:6px 8px;margin-left:-8px}
+article input[type=text]:hover,article input[type=text]:focus{border-color:var(--line);background:var(--raised)}
+article .top button{min-height:36px;padding:6px 12px;font-size:14px;flex:none}
+svg{display:block;width:100%;height:64px;overflow:visible}
+svg path{fill:none;stroke:var(--go);stroke-width:2;vector-effect:non-scaling-stroke}
+svg circle{fill:var(--k);stroke:var(--k);stroke-width:1.5}svg .minor{fill:var(--bg)}
+ol{margin:8px 0 0;padding-left:34px;max-height:300px;overflow:auto;font-size:15px}ol li{padding:2px 0}ol span{color:var(--soft)}
+summary{cursor:pointer;color:var(--go);font-size:15px;min-height:32px;align-content:center;width:fit-content}
+.back{position:fixed;inset:auto 0 0;background:var(--band);border-top:1px solid var(--line)}
+.back>div{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding-block:12px}
+.back p{margin:0;flex:1 1 260px;font-size:14px}
+@media(max-width:600px){.back p{flex-basis:100%}.back .go{flex:1}}
+</style>
+</head>
+<body>
+<header>
+<h1>Playlist rework</h1>
+<p>Ask Claude to split, sort or regroup your playlists. It picks from the tracks you bring and can't add others. When you like the result, open it in playlist-porter to import it into Spotify.</p>
+</header>
+<main>
+<section>
+<div class="block">
+<h2>Your playlists</h2>
+<div class="drop" id="drop">
+<textarea id="paste" rows="1" aria-label="Paste what playlist-porter copied" placeholder="Paste what playlist-porter copied"></textarea>
+<div class="row" style="margin-bottom:0"><span class="soft">or</span><label class="pick">Choose Exportify's zip or CSVs<input type="file" id="files" accept=".zip,.csv,text/csv,application/zip" multiple></label></div>
+<p class="soft bad" id="loadmsg" role="alert" hidden></p>
+</div>
+<p class="soft" id="source" style="margin-top:10px"></p>
+<ul id="lists"></ul>
+</div>
+<div class="block">
+<h2 id="askhead">What should change?</h2>
+<div class="row chips" id="examples"></div>
+<textarea id="request" rows="4" aria-labelledby="askhead"></textarea>
+<div class="row"><button class="main" id="ask">Ask Claude</button><button id="stop" hidden>Stop</button><span class="soft" id="status" role="status"></span></div>
+<p class="soft bad" id="error" role="alert" hidden></p>
+<p class="soft" id="cost"></p>
+<div id="chat" hidden>
+<p id="chatwhy"></p>
+<div class="row"><button id="chatcopy">Copy for a Claude chat</button><a href="https://claude.ai/new" target="_blank" rel="noopener">Open a new chat</a></div>
+<textarea id="answer" rows="2" spellcheck="false" aria-label="Claude's answer" placeholder="Paste Claude's answer here"></textarea>
+</div>
+</div>
+</section>
+<section aria-live="polite">
+<h2 id="outhead">New playlists</h2>
+<p id="summary"></p>
+<p class="soft" id="checks"></p>
+<div class="row"><button id="undo" hidden>Undo last change</button></div>
+<div id="cards"></div>
+</section>
+</main>
+<div class="back" id="back"><div>
+<p id="backnote"></p>
+<button id="copylink">Copy link</button>
+<a class="go" id="open" target="_blank" rel="noopener">Open in playlist-porter</a>
+</div></div>
+<script type="module">
+// Published, this file sits above claude-page/; in the repo it sits inside it.
+import("./claude-page/page.js").catch(() => import("./page.js"));
+</script>
+</body>
+</html>
