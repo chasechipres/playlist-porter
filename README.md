@@ -169,6 +169,7 @@ Each file has an editable **name**. It starts as the file name with underscores 
 - **Underscores and spaces count as the same**, so `Road_Trip.csv` matches your playlist "Road Trip", and a playlist really named `lofi_beats` still matches `lofi_beats.csv`. The characters Exportify drops from file names (`/ \ : * ? " < > |`) are ignored too, so `ACDC_Live.csv` matches "AC/DC: Live". Upper and lower case must still match.
 - **One match:** it's updated (see [Keep or replace](#keep-or-replace) below). It keeps its real Spotify name, description, cover and public/private setting.
 - **Several match:** if exactly one has the name in the field character for character, that one is updated. Otherwise the page asks: the file gets a **Choose one…** list of the matching playlists (with track counts), plus **Create a new playlist**. **Import** stays disabled until you choose. Two playlists with the identical name also count as several.
+- **Two files for one playlist:** a write sets the playlist's whole contents, so the second file would replace the first one's tracks. The page names both files and won't import until you rename one. The same goes for two files that would create playlists with the same name.
 - **No match:** a new playlist is created with the name in the field. Edit the field to rename it, or to match a different existing playlist.
 - If a CSV has no importable tracks, a matching playlist is left untouched.
 
@@ -263,7 +264,7 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result shares an artist with the CSV, which avoids wrong matches but can miss some songs. Missed rows appear in the report.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
 - **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.
-- **Failures part-way through**: playlists already created or updated stay as they are. An update that stops mid-way can leave a playlist with only some of its tracks; re-running the import writes them again, without creating duplicates.
+- **Failures part-way through**: playlists already created or updated stay as they are. The results name the playlist it stopped in, which may have only some of its tracks. **Write the rest** picks up there and writes exactly what the review showed, without creating a second playlist or adding a track twice. Use it rather than **Import**: songs you'd added in Spotify that the update was keeping go back in last, and a new import can't see the ones that were missing. Closing the page loses that button.
 - **Reading before writing**: the review reads each playlist that will be updated (`GET /playlists/{id}/items`), so preparing it takes a moment for large playlists. If a playlist changes in Spotify between the review and **Write to Spotify**, the write uses what the review showed.
 
 ## Development
