@@ -11,7 +11,15 @@ import { defaultName, matchPlaylist } from "./names.js";
 export const BATCH_SIZE = 100; // max items per add request
 export const PLAYLIST_CAP = 10_000; // Spotify's max items per playlist
 
-const URI_RE = /^spotify:(track|episode):[A-Za-z0-9]{22}$/;
+const URI_RE = /^spotify:(track|episode):([A-Za-z0-9]{22})(?:[?#].*)?$/;
+// What "Copy link" gives, with or without the language part some visitors get.
+const LINK_RE = /^(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|episode)\/([A-Za-z0-9]{22})\/?(?:[?#].*)?$/;
+
+/** The plain URI of a track or episode from its URI or link, or null. */
+export function spotifyUri(text) {
+  const [, kind, id] = URI_RE.exec(text) ?? LINK_RE.exec(text) ?? [];
+  return id ? `spotify:${kind}:${id}` : null;
+}
 
 /** URIs in row order, every row that could not be imported, and the rows that
  *  had no URI and were looked up by name: {row, match} where match is the
@@ -27,7 +35,8 @@ export async function resolve(rows, client, source, onProgress = () => {}) {
     if (r.uri.startsWith("spotify:local:")) {
       skip(r, "local file (not on Spotify)");
     } else if (r.uri) {
-      if (URI_RE.test(r.uri)) uris.push(r.uri);
+      const uri = spotifyUri(r.uri);
+      if (uri) uris.push(uri);
       else skip(r, "unrecognised URI");
     } else if (!r.name) {
       skip(r, "no URI and no track name");

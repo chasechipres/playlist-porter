@@ -248,7 +248,7 @@ async function selectFiles(list, { sample = false } = {}) {
   aiApplied = false;
   const { csvs, errors } = await collectCsvs([...list]);
   await showFiles(csvs.map((file) => ({ file })));
-  const problems = errors.map((e) => `${e.name}: ${e.message}`);
+  const problems = [...errors.map((e) => `${e.name}: ${e.message}`), ...files.filter((f) => f.error).map((f) => f.error)];
   if (!files.length && list.length && !errors.length) problems.push("No .csv or .zip files in that selection.");
   $("load-errors").textContent = problems.join(" ");
   $("load-errors").hidden = !problems.length;
@@ -265,7 +265,7 @@ async function showFiles(items) {
         const text = await file.text();
         return { file, name, text, rows: readRows(text, file.name) };
       } catch (e) {
-        return { file, error: e.message };
+        return { file, error: e.message, reason: e.reason ?? "couldn't be read" };
       }
     })
   );
@@ -282,7 +282,7 @@ async function showFiles(items) {
     const li = document.createElement("li");
     const meta = document.createElement("span");
     meta.className = f.error ? "meta bad" : "meta";
-    meta.textContent = f.error ? "not a playlist CSV" : plural(f.rows.length, "row");
+    meta.textContent = f.error ? f.reason : plural(f.rows.length, "row");
     if (f.error) {
       meta.title = f.error;
       li.append(Object.assign(document.createElement("span"), { textContent: f.file.name }), meta);
@@ -1177,8 +1177,13 @@ $("sign-out").addEventListener("click", () => {
   authMessage("");
   render();
 });
-$("files").addEventListener("change", (e) => selectFiles(e.target.files));
-$("folder").addEventListener("change", (e) => selectFiles(e.target.files));
+for (const input of [$("files"), $("folder")]) {
+  input.addEventListener("change", () => {
+    const chosen = [...input.files];
+    input.value = ""; // or choosing the same file again, once it's fixed, does nothing
+    selectFiles(chosen);
+  });
+}
 // One drop zone for CSVs and Exportify's zip.
 const drop = $("drop");
 drop.addEventListener("dragover", (e) => {

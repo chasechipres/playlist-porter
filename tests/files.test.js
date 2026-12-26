@@ -68,6 +68,23 @@ test("from a folder, only files directly inside it are used", async () => {
   assert.deepEqual(csvs.map((f) => f.name), ["A.csv"]);
 });
 
+test("UTF-16 and Windows-1252 files are read too, on their own or in a zip", async () => {
+  const text = csv([[uri(1), "Café del Mar", "Björk"]], ["Track URI", "Track Name", "Artist Name(s)"]);
+  const utf16le = Buffer.from(`\ufeff${text}`, "utf16le");
+  const files = [
+    new File([text], "a-utf8.csv", { lastModified: 5 }),
+    new File([utf16le], "b-utf16le.csv", { lastModified: 5 }),
+    new File([Buffer.from(utf16le).swap16()], "c-utf16be.csv", { lastModified: 5 }),
+    new File([Buffer.from(text, "latin1")], "d-1252.csv", { lastModified: 5 }),
+  ];
+  const { csvs } = await collectCsvs(files);
+  assert.equal(csvs[0], files[0]); // already UTF-8: left alone
+  for (const f of csvs) {
+    const [row] = readRows(await f.text(), f.name);
+    assert.deepEqual([row.uri, row.name, row.artists, f.lastModified], [uri(1), "Café del Mar", "Björk", 5], f.name);
+  }
+});
+
 const rowsOf = (text) => readRows(text);
 
 test("summary counts playlists, tracks and the share with BPM and key", () => {
