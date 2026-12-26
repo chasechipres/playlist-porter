@@ -29,6 +29,7 @@ test("reads Exportify columns", () => {
     key: null,
     mode: null,
     energy: null,
+    isrc: "",
   });
   assert.equal(firstArtist(row.artists), "Tyler, The Creator");
 });
@@ -55,7 +56,7 @@ test("reads the full current Exportify header", () => {
   values[header.indexOf("Tempo")] = "123.987";
   values[header.indexOf("Energy")] = "0.812";
   const [row] = readRows(csv([values], header));
-  assert.deepEqual([row.uri, row.name, row.album, row.artists], [uri(1), "Song", "Album", "A;B"]);
+  assert.deepEqual([row.uri, row.name, row.album, row.artists, row.isrc], [uri(1), "Song", "Album", "A;B", "USX"]);
   assert.deepEqual([row.tempo, row.key, row.mode, row.energy], [123.987, 9, 0, 0.812]);
 });
 

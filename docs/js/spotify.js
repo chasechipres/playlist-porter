@@ -115,21 +115,35 @@ export class SpotifyClient {
     }
   }
 
-  /** Best-effort match by name and artist. Returns a track URI, or null. */
-  async searchTrack({ name, artists, firstArtist, album }) {
+  /** Best-effort match for a row without a Spotify link: by ISRC, the code that
+   *  identifies a recording, when the row has one, then by name and artist.
+   *  Returns {uri, name, artists} or null, with a `note` when the match is a
+   *  different version. */
+  async searchTrack({ name, artists, firstArtist, album, isrc }) {
+    const found = (hit, note = "") => {
+      const names = (hit.artists ?? []).map((a) => a?.name).filter(Boolean);
+      return { uri: hit.uri, name: hit.name ?? "", artists: names.join(", "), ...(note && { note }) };
+    };
+    const code = String(isrc ?? "").replace(/[\s-]/g, "").toUpperCase();
+    if (/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(code)) {
+      const result = await this.request("GET", "/search", { params: { q: `isrc:${code}`, type: "track", limit: SEARCH_LIMIT } });
+      const exact = (result?.tracks?.items ?? []).filter((t) => t?.uri && t.external_ids?.isrc?.toUpperCase() === code);
+      // One recording can be on several releases: prefer the row's album.
+      if (exact.length) return found(exact.find((t) => album && plain(t.album?.name) === plain(album)) ?? exact[0]);
+    }
+    if (!name) return null;
     const clean = (s) => s.replace(/"/g, "");
     const queries = firstArtist
       ? [`track:"${clean(name)}" artist:"${clean(firstArtist)}"`, `${name} ${firstArtist}`]
       : [`track:"${clean(name)}"`];
+    let other = null; // the right song, but another version of it
     for (const q of queries) {
       const result = await this.request("GET", "/search", { params: { q, type: "track", limit: SEARCH_LIMIT } });
       const hit = pickTrack(result?.tracks?.items ?? [], name, artists, album);
-      if (hit) {
-        const names = (hit.artists ?? []).map((a) => a?.name).filter(Boolean);
-        return { uri: hit.uri, name: hit.name ?? "", artists: names.join(", ") };
-      }
+      if (hit && !hit.otherVersion) return found(hit);
+      other ??= hit;
     }
-    return null;
+    return other && found(other, "a different version");
   }
 
   /** A playlist's items as {uri, addedAt (ms or null), local}, in order. */
@@ -150,25 +164,81 @@ export class SpotifyClient {
   }
 }
 
-/** The URI of the best search result (see pickTrack), or null. */
-export function pickMatch(candidates, name, artists, album) {
-  return pickTrack(candidates, name, artists, album)?.uri ?? null;
+/** Lower case, without accents or punctuation, for comparing titles and names. */
+function plain(text) {
+  const s = String(text ?? "").toLowerCase();
+  const words = s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f'’`]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+    .trim();
+  return words || s.trim(); // a title of symbols only, such as "???"
 }
 
-/** Accept a result only if an artist matches (or, with no artist, the name matches
- *  exactly). Among accepted results, prefer one from the same album. */
-export function pickTrack(candidates, name, artists, album) {
-  const lower = (s) => (s ?? "").toLowerCase();
-  const artistsLc = lower(artists);
-  const accepted = candidates.filter((c) => {
-    if (!c?.uri) return false;
-    if (artists) return (c.artists ?? []).some((a) => a?.name && artistsLc.includes(lower(a.name)));
-    return lower(c.name) === lower(name);
-  });
-  if (!accepted.length) return null;
-  if (album) {
-    const same = accepted.find((c) => lower(c.album?.name) === lower(album));
-    if (same) return same;
+// Words that make a bracket or a " - " ending a note about the version, not part of the title.
+const VERSION = /\b(?:live|remix|mix|acoustic|unplugged|instrumental|karaoke|demo|edit|version|remaster(?:ed)?|mono|stereo|reprise|sped up|slowed|session|cover|rework|bootleg|vip|extended|deluxe|bonus|explicit|clean|radio)\b/i;
+const GUESTS = /^(?:(?:feat|ft|featuring|with)\b|from ["“'])/i; // guests, or the film it's from
+// Versions that are the same recording as far as a playlist is concerned.
+const SAME_RECORDING = /\b(?:\d{4}|\d+(?:st|nd|rd|th) anniversary|digital(?:ly)?|remaster(?:ed)?|mono|stereo|deluxe|bonus|track|original|album|single|explicit|clean|edition|version|mix)\b/g;
+
+/** A title as {base, version}, both plain: "Song (feat. X) - Live in Rome" is
+ *  {base: "song", version: "live in rome"}. `version` is "" for the ordinary
+ *  recording, remasters included. */
+export function splitTitle(title) {
+  const versions = [];
+  const isNote = (note) => {
+    if (GUESTS.test(note.trim())) return true;
+    if (!VERSION.test(note)) return false;
+    versions.push(plain(note));
+    return true;
+  };
+  let rest = String(title ?? "");
+  rest = rest.replace(/[([]([^()[\]]*)[)\]]/g, (all, note, at) => (at > 0 && isNote(note) ? " " : all));
+  rest = rest.replace(/\s(?:feat|ft)\.?\s.*$/i, (all) => (/ - /.test(all) ? all.slice(all.indexOf(" - ")) : ""));
+  for (let at; (at = rest.lastIndexOf(" - ")) > 0 && isNote(rest.slice(at + 3)); ) rest = rest.slice(0, at);
+  const all = versions.join(" ");
+  // "Remix" and "Radio mix" are other recordings; "2011 Remaster" or "Original Mix" isn't.
+  const other = all.replace(SAME_RECORDING, " ").replace(/\s+/g, " ").trim();
+  return { base: plain(rest), version: other ? all : "" };
+}
+
+/** Every artist name a CSV field can mean, plain. Exportify separates artists
+ *  with ";". Older exports used ",", which is also part of some names, so
+ *  neighbouring pieces count joined up too. */
+function artistNames(artists) {
+  const sep = artists.includes(";") ? ";" : ",";
+  const pieces = artists.split(sep).map((a) => a.trim()).filter(Boolean);
+  const names = new Set();
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j <= (sep === ";" ? i + 1 : Math.min(pieces.length, i + 4)); j++) names.add(artistKey(pieces.slice(i, j).join(sep)));
   }
-  return accepted[0];
+  return names;
+}
+const artistKey = (name) => plain(name).replace(/^the (?=.)/, "");
+
+/** The best search result for a row, or null. The title has to be the same,
+ *  apart from notes about the version, and an artist has to be the same (with
+ *  no artist in the row, the whole title does). The same version comes first,
+ *  then the same album. When only another version is found, it comes back as
+ *  {...track, otherVersion: true} for the review to point out. */
+export function pickTrack(candidates, name, artists, album) {
+  const wanted = splitTitle(name);
+  const names = artistNames(artists ?? "");
+  const matches = [];
+  for (const c of candidates) {
+    if (!c?.uri) continue;
+    const title = splitTitle(c.name);
+    if (title.base !== wanted.base) continue;
+    const sameVersion = title.version === wanted.version;
+    if (names.size ? !(c.artists ?? []).some((a) => a?.name && names.has(artistKey(a.name))) : !sameVersion) continue;
+    const sameAlbum = !!album && plain(c.album?.name) === plain(album);
+    // Another live or acoustic take is closer than the studio recording.
+    const kind = VERSION.exec(wanted.version)?.[0];
+    const sameKind = !!kind && title.version.split(" ").includes(kind);
+    matches.push({ c, sameVersion, score: (sameVersion ? 4 : sameKind ? 2 : 0) + (sameAlbum ? 1 : 0) });
+  }
+  if (!matches.length) return null;
+  const best = matches.reduce((a, b) => (b.score > a.score ? b : a));
+  return best.sameVersion ? best.c : { ...best.c, otherVersion: true };
 }

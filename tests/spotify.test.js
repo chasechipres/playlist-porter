@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { NotAllowlistedError, SpotifyClient, SpotifyError, notAllowlistedMessage, pickMatch } from "../docs/js/spotify.js";
+import { NotAllowlistedError, SpotifyClient, SpotifyError, notAllowlistedMessage, pickTrack, splitTitle } from "../docs/js/spotify.js";
 import { FakeAuth, fakeFetch, uri } from "./helpers.js";
 
 function make(responses, opts = {}) {
@@ -129,6 +129,7 @@ test("403 with no body still gets the allowlist explanation", async () => {
   assert.equal(notAllowlistedMessage("").startsWith("Spotify refused access (403)."), true);
 });
 
+const pickMatch = (...args) => pickTrack(...args)?.uri ?? null;
 const track = (u, name, artists, album = "") => ({ uri: u, name, artists: artists.map((a) => ({ name: a })), album: { name: album } });
 
 test("search uses field filters and limit 10", async () => {
@@ -193,9 +194,93 @@ test("playlistItems pages through items, reading item or track, dates and local 
 
 test("search returns the matched track's name and artists, for the review", async () => {
   const { client } = make([[200, { tracks: { items: [track(uri(3), "Song (Live)", ["Band", "Guest"])] } }]]);
-  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), {
+  assert.deepEqual(await client.searchTrack({ name: "song (live)", artists: "Band", firstArtist: "Band", album: "" }), {
     uri: uri(3),
     name: "Song (Live)",
     artists: "Band, Guest",
   });
+});
+
+// ---------- Matching by title, version and artist ----------
+
+test("a title splits into the song and a note about the version", () => {
+  const cases = {
+    "Song": ["song", ""],
+    "Song - Live": ["song", "live"],
+    "Song (feat. X) - Live in Rome": ["song", "live in rome"],
+    "Song ft. Y (Someone Remix)": ["song", "someone remix"],
+    "Song - 2011 Remaster": ["song", ""],
+    "Song (Original Mix)": ["song", ""],
+    'Song - From "The Film"': ["song", ""],
+    "Song (Taylor's Version)": ["song", "taylors version"],
+    "(I Can't Get No) Satisfaction": ["i cant get no satisfaction", ""],
+    "Concerto No. 1 - Allegro": ["concerto no 1 allegro", ""],
+    "Live Forever": ["live forever", ""],
+    "???": ["???", ""],
+    "夜に駆ける": ["夜に駆ける", ""],
+  };
+  for (const [title, [base, version]] of Object.entries(cases)) assert.deepEqual(splitTitle(title), { base, version }, title);
+});
+
+test("another song by the same artist is not a match", () => {
+  assert.equal(pickMatch([track(uri(1), "Something Else", ["Band"]), track(uri(2), "Song for You", ["Band"])], "Song", "Band", ""), null);
+});
+
+test("the same version wins over a live one, whatever the order or album", () => {
+  const cands = [track(uri(1), "Song - Live", ["Band"], "Album"), track(uri(2), "Song - 2011 Remaster", ["Band"], "Best Of")];
+  assert.equal(pickMatch(cands, "Song", "Band", "Album"), uri(2));
+  assert.equal(pickMatch(cands, "Song (Live)", "Band", ""), uri(1));
+});
+
+test("only another version: matched, and marked", () => {
+  assert.equal(pickTrack([track(uri(1), "Song - Live", ["Band"])], "Song", "Band", "").otherVersion, true);
+  // Looking for one live take, another is closer than the studio recording.
+  const cands = [track(uri(1), "Song", ["Band"]), track(uri(2), "Song - Live in Rome", ["Band"])];
+  assert.equal(pickMatch(cands, "Song - Live at Wembley", "Band", ""), uri(2));
+});
+
+test("case, accents, punctuation and guests don't get in the way", () => {
+  assert.equal(pickMatch([track(uri(1), "Don’t Stop & Go (feat. Guest)", ["Beyoncé"])], "DONT STOP AND GO", "Beyonce", ""), uri(1));
+});
+
+test("artists are compared as whole names", () => {
+  assert.equal(pickMatch([track(uri(1), "Song", ["Air"]), track(uri(2), "Song", ["A"])], "Song", "Airborne", ""), null);
+  assert.equal(pickMatch([track(uri(1), "Song", ["Beatles"])], "Song", "The Beatles", ""), uri(1));
+  // Older exports: commas both separate artists and belong to names.
+  assert.equal(pickMatch([track(uri(1), "Song", ["Tyler, The Creator"])], "Song", "Kali Uchis,Tyler, The Creator", ""), uri(1));
+  assert.equal(pickMatch([track(uri(1), "Song", ["Kali Uchis"])], "Song", "Tyler, The Creator,Kali Uchis", ""), uri(1));
+});
+
+test("a live hit doesn't stop the plain query from finding the right version", async () => {
+  const { client } = make([
+    [200, { tracks: { items: [track(uri(1), "Song - Live", ["Band"])] } }],
+    [200, { tracks: { items: [track(uri(2), "Song", ["Band"])] } }],
+  ]);
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(2), name: "Song", artists: "Band" });
+  const only = make([[200, { tracks: { items: [track(uri(1), "Song - Live", ["Band"])] } }], [200, { tracks: { items: [] } }]]);
+  assert.equal((await only.client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" })).note, "a different version");
+});
+
+test("an ISRC finds the exact recording first, preferring the row's album", async () => {
+  const withIsrc = (t, isrc) => ({ ...t, external_ids: { isrc } });
+  const { client, fetch } = make([[200, { tracks: { items: [
+    withIsrc(track(uri(1), "Wrong", ["X"]), "USRC17600001"),
+    withIsrc(track(uri(2), "Canción", ["Band"], "Single"), "GBAYE0601498"),
+    withIsrc(track(uri(3), "Canción", ["Band"], "Album"), "GBAYE0601498"),
+  ] } }]]);
+  const hit = await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "Album", isrc: "gb-aye-06-01498" });
+  assert.equal(hit.uri, uri(3));
+  assert.equal(new URL(fetch.calls[0].url).searchParams.get("q"), "isrc:GBAYE0601498");
+  assert.equal(fetch.calls.length, 1);
+});
+
+test("an ISRC that isn't found falls back to the name, and a malformed one isn't sent", async () => {
+  const hit = { tracks: { items: [track(uri(1), "Song", ["Band"])] } }; // no external_ids: can't be confirmed
+  const row = { name: "Song", artists: "Band", firstArtist: "Band", album: "" };
+  const a = make([[200, hit], [200, hit]]);
+  assert.equal((await a.client.searchTrack({ ...row, isrc: "GBAYE0601498" })).uri, uri(1));
+  assert.equal(a.fetch.calls.length, 2);
+  const b = make([[200, hit]]);
+  await b.client.searchTrack({ ...row, isrc: "USX" });
+  assert.match(new URL(b.fetch.calls[0].url).searchParams.get("q"), /^track:/);
 });
