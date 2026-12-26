@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Only this site's scripts run, and data can only go to Spotify. The hash is the inline script's below. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UfruMVbYxjxNrVj2G18MZ2g6OHk6GprdhjL1QGpfqyA='; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' https: data:; connect-src 'self' https://api.spotify.com https://accounts.spotify.com; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>playlist-porter · Import CSV playlists into Spotify</title>
   <meta name="description" content="Import CSV playlists into Spotify, ordered like a DJ set if you like. Runs entirely in your browser.">
