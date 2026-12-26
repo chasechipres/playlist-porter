@@ -240,7 +240,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .file-list > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
 .file-list > li:first-child { border-top: 0; }
 .file-list .meta { color: var(--muted); white-space: nowrap; }
-.file-list .bad { color: var(--error); }
+.file-list .bad { color: var(--error); white-space: normal; }
 .file-list .name-input { flex: 1 1 200px; padding: 6px 10px; font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
 .file-list .target { flex: 1 1 100%; color: var(--muted); }
 .file-list .target:empty { display: none; }

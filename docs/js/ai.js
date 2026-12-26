@@ -9,7 +9,7 @@
 // This module has no page code. The site uses it, and so does the Claude page
 // in claude-page/.
 
-import { ARTIST_COLUMNS, NAME_COLUMN, URI_COLUMN, parseCsv } from "./csv.js";
+import { ARTIST_COLUMNS, NAME_COLUMN, URI_COLUMN, URL_COLUMN, readTable } from "./csv.js";
 import { camelot } from "./flow.js";
 
 export class AiError extends Error {}
@@ -75,17 +75,17 @@ export function buildLibrary(files) {
   const playlists = [];
   const tracks = [];
   for (const { name, text } of files) {
-    const [header = [], ...records] = parseCsv(text);
+    const { header, records } = readTable(text, name);
     const col = (h) => header.indexOf(h);
     const artistCol = ARTIST_COLUMNS.map(col).find((i) => i >= 0) ?? -1;
     playlists.push({ name: cell(name), first: tracks.length + 1, count: records.length, header });
-    for (const record of records) {
+    for (const { fields: record } of records) {
       const get = (h) => (record[typeof h === "number" ? h : col(h)] ?? "").trim();
       const ms = number(get("Duration (ms)"), 0);
       tracks.push({
         n: tracks.length + 1,
         playlist: playlists.length,
-        uri: get(URI_COLUMN),
+        uri: get(URI_COLUMN) || get(URL_COLUMN),
         name: cell(get(NAME_COLUMN)),
         artists: cell(get(artistCol)),
         genres: cell(get("Genres")),

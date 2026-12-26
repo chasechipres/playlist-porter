@@ -10,7 +10,26 @@ const baseName = (path) => path.split("/").pop();
 // Skip macOS resource forks and hidden files that zip tools add.
 const isJunk = (path) => path.startsWith("__MACOSX/") || baseName(path).startsWith(".");
 
-/** CSV Files from a selection: CSVs as-is, and every CSV inside a zip. From a
+/** The same file as UTF-8. Excel's "Unicode text" is UTF-16, which starts with a
+ *  mark saying so; other bytes that aren't valid UTF-8 are read as Windows-1252,
+ *  what Excel's plain "CSV" uses in most Western languages. */
+async function asUtf8(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let encoding = null;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
+  else {
+    try {
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      encoding = "windows-1252";
+    }
+  }
+  if (!encoding) return file;
+  return new File([new TextDecoder(encoding).decode(bytes)], file.name, { type: "text/csv", lastModified: file.lastModified });
+}
+
+/** CSV Files, as UTF-8, from a selection: CSVs as-is, and every CSV inside a zip. From a
  *  folder, only files directly inside it. Returns {csvs, errors}, sorted by name. */
 export async function collectCsvs(list) {
   const csvs = [];
@@ -37,7 +56,7 @@ export async function collectCsvs(list) {
     }
   }
   csvs.sort((a, b) => a.name.localeCompare(b.name));
-  return { csvs, errors };
+  return { csvs: await Promise.all(csvs.map(asUtf8)), errors };
 }
 
 const hasTempoKey = (r) => !!camelot(r.key, r.mode) && r.tempo > 0;

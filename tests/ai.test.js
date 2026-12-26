@@ -236,3 +236,11 @@ test("the bundled examples load, and every example request is short", async () =
   }
   assert.ok(EXAMPLES.every((e) => e.label.length < 16 && e.request.length < 160));
 });
+
+test("a file saved by a spreadsheet gives the same tracks here as in the importer", () => {
+  const text = `track uri;Track name;Artist Name(s);tempo\n${uri(1)};One;"A;B";120\n\n${uri(2)};Two;C;99\n`;
+  const lib = buildLibrary([{ name: "Mix", text }]);
+  assert.deepEqual(lib.tracks.map((t) => [t.uri, t.name, t.artists, t.bpm]), [[uri(1), "One", "A;B", 120], [uri(2), "Two", "C", 99]]);
+  const again = readRows(playlistCsv(lib, [2, 1]));
+  assert.deepEqual(again.map((r) => [r.uri, r.name, r.tempo]), [[uri(2), "Two", 99], [uri(1), "One", 120]]);
+});

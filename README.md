@@ -51,7 +51,7 @@ Not affiliated with or endorsed by Spotify.
 ## What's tested, and what isn't
 
 - **Automated:** the AI step (the copied table, reading answers, rules, made-up or altered tracks, rebuilt CSVs through the importer's own parser, links, and 10,000 tracks in 30 playlists), CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
-- **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview On desktop, the AI step too: copying, a pasted answer, and links back with the bundled examples.
+- **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview. On desktop, the AI step too: copying, a pasted answer, and links back with the bundled examples.
 - **Not yet tried by hand:** live answers from Claude, and the Claude page from an account other than its owner's. Its tests use written answers.
 - **Not yet verified against real Spotify:** the popup sign-in hand-off hasn't been tried end to end with a real Spotify account since it was added. Writing playlists relies on the same API client the tests cover, but a real import also depends on Spotify's live rules for development-mode apps. If the popup misbehaves, **Sign in in this tab instead** works around it; please [open an issue](https://github.com/chasechipres/playlist-porter/issues) with what you saw.
 
@@ -235,13 +235,17 @@ These are the columns Exportify writes. Other columns are ignored.
 
 | Column | Used for |
 | --- | --- |
-| `Track URI` | Added as-is when it's a `spotify:track:` or `spotify:episode:` URI |
+| `Track URI` (or `Track URL`) | Added exactly when it's a track or episode, as a `spotify:track:` URI or an `open.spotify.com/track/` link |
 | `Track Name` | Search fallback when there's no URI |
 | `Artist Name(s)` (or older `Artist Name`) | Search fallback; a match must share an artist. Exportify separates multiple artists with `;` |
 | `Album Name` | Picks between equally good search matches |
 | `Key`, `Mode`, `Tempo`, `Energy` | [Flow order](#flow-order) only |
 
-A CSV needs at least a `Track URI` or a `Track Name` column.
+A CSV needs at least a `Track URI`, `Track URL` or `Track Name` column. If you've edited or saved it in a spreadsheet:
+
+- Headings are matched whatever their capitals and spacing, and columns can be separated by commas, semicolons or tabs.
+- UTF-8 and UTF-16 files are read as they are. Anything else is read as Windows-1252, Excel's usual choice for a plain CSV in Western languages.
+- **A quote that's opened and not closed properly stops that file from loading**, with the line it's on. Reading past it would hide the rows after it, so their songs would be missing without a word.
 
 ### Skipped-rows report
 
@@ -253,7 +257,7 @@ Road Trip.csv,14,My Demo,Me,spotify:local:Me::My Demo:201,local file (not on Spo
 Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 ```
 
-`row` is the spreadsheet row number, with the header as row 1.
+`row` is the spreadsheet row number, with the header as row 1 and blank rows counted.
 
 ## Limits and behaviour
 

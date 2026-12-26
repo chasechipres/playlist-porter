@@ -74,8 +74,8 @@ async function loadFiles(list, options) {
     try {
       readRows(text, f.name); // the same check the site makes
       good.push({ name: defaultName(f.name), text });
-    } catch {
-      problems.push(`${f.name} isn't a playlist CSV.`);
+    } catch (e) {
+      problems.push(`${f.name}: ${e.reason ?? "couldn't be read"}.`);
     }
   }
   if (good.length) {
