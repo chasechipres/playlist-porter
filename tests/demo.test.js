@@ -35,6 +35,14 @@ test("the example imports end to end against the pretend Spotify", async () => {
   assert.equal(first, demoUri("Low Sun Static", "Mira Vale"));
 });
 
+test("the demo's picker offers the match first, and other tracks", async () => {
+  const api = new DemoSpotify();
+  const row = { name: "Redline", firstArtist: "Copper Saints", album: "Beacon" };
+  const choices = await api.trackChoices(row);
+  assert.deepEqual(choices[0], await api.searchTrack(row));
+  assert.equal(new Set(choices.map((c) => c.uri)).size, 3);
+});
+
 test("running the demo again updates the playlist it made", async () => {
   const api = new DemoSpotify();
   const text = await sample();

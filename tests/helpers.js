@@ -71,6 +71,10 @@ export class FakeClient {
     if (!hit) return null;
     return typeof hit === "string" ? { uri: hit, name, artists: firstArtist ?? "" } : hit;
   }
+  /** `choices` maps a track name to what the picker is offered. */
+  async trackChoices({ name }) {
+    return this.choices?.[name] ?? [];
+  }
   /** Items with dates from `this.addedAt` (uri -> ms); unknown dates are null. */
   async playlistItems(id) {
     this.itemReads = (this.itemReads ?? 0) + 1;

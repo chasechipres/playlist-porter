@@ -22,7 +22,7 @@ import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
 import { DemoSpotify, exampleFor } from "./demo.js";
 import { camelot, flowOrder } from "./flow.js";
-import { applyPlan, clashingPlans, planCsv, reportCsv, sharedTargets } from "./importer.js";
+import { applyPlan, chosenTrack, clashingPlans, planCsv, planParts, reportCsv, sharedTargets } from "./importer.js";
 import { defaultName, matchPlaylist } from "./names.js";
 import { SpotifyClient } from "./spotify.js";
 import { energyPoints, keyHue, pickImage, placeholderCover, smoothPath } from "./viz.js";
@@ -50,6 +50,7 @@ let checking = null; // AbortController while the review is being prepared
 let popupClosed = false; // the sign-in window went away without an answer (yet)
 let pendingImport = false; // go on to the review once signed in
 let plans = null; // [{f, plan}] shown in the review, until written or changed
+let reviewApi = null; // the client that made them: it remembers its searches
 let unfinished = null; // after an error: {todo, done}, the plans still to write and the results so far
 let step = 1; // the one open step: 1 Load, 2 Check, 3 Import
 let isSample = false; // the bundled example is loaded: its import is a demo
@@ -217,6 +218,7 @@ function render() {
   for (const el of [$("public"), ...document.querySelectorAll('input[name="mode"]')]) el.disabled = running;
   $("stop-checking").hidden = !checking;
   $("review").hidden = !plans;
+  $("review-searches").inert = running;
   $("review-title").textContent = isSample ? "Demo review: nothing will be sent to Spotify" : "Check before writing to Spotify";
   $("confirm").disabled = running;
   $("cancel-review").disabled = running;
@@ -304,6 +306,7 @@ async function showFiles(items) {
     f.nameInput.setAttribute("aria-label", `Playlist name for ${f.file.name}`);
     f.nameInput.addEventListener("input", changed);
     f.target = Object.assign(document.createElement("div"), { className: "target" });
+    f.picks = new Map(); // tracks chosen in the review, so they outlast Back and a new Import
     // The example has no Spotify links on purpose: it's never imported.
     f.searchCount = isSample ? 0 : f.rows.filter((r) => !r.uri && (r.name || r.isrc)).length;
     f.details = Object.assign(document.createElement("details"), { className: "preview" });
@@ -1054,6 +1057,7 @@ async function prepare() {
         flowStart: flowStartOf(f),
         mode: updateMode(),
         fileTime: f.file.lastModified,
+        picks: f.picks,
         onProgress: (n, of) => {
           signal.throwIfAborted(); // the demo has no client to stop it
           if (searches) progress(n < of ? `${where}, track ${(n + 1).toLocaleString()} of ${of.toLocaleString()}…` : `${where}…`);
@@ -1062,12 +1066,12 @@ async function prepare() {
       signal.throwIfAborted();
       out.push({ f, plan });
     }
-    // Parts of a split playlist only show here which playlists they'd write to.
-    const i = clashingPlans(out.map((o) => o.plan)).findIndex((others) => others.length);
-    if (i >= 0) throw new Error(`“${list[i].file.name}” and another file would write to the same playlist, and the later one would replace the other's tracks. Rename one of them in step 2.`);
+    refuseClashes(out);
     plans = out;
+    reviewApi = api;
     progress("");
     renderReview();
+    renderMatches();
   } catch (e) {
     progress(signal.aborted ? "Cancelled. Nothing was changed." : "");
     if (!signal.aborted) authMessage(e.message);
@@ -1079,10 +1083,16 @@ async function prepare() {
   }
 }
 
+/** Parts of a split playlist only show once planned which playlists they'd write to. */
+function refuseClashes(list) {
+  const i = clashingPlans(list.map((o) => o.plan)).findIndex((others) => others.length);
+  if (i >= 0) throw new Error(`“${list[i].f.file.name}” and another file would write to the same playlist, and the later one would replace the other's tracks. Rename one of them in step 2.`);
+}
+
+/** What will be written, playlist by playlist. */
 function renderReview() {
   const ul = $("review-list");
   ul.replaceChildren();
-  const searched = [];
   let removed = 0;
   let writes = 0;
   const cutoffs = new Set(); // the dates "since the export" was judged by
@@ -1095,8 +1105,7 @@ function renderReview() {
     ul.append(li);
   };
   for (const { f, plan } of plans) {
-    searched.push(...plan.searched.map((s) => ({ ...s, playlist: nameOf(f) })));
-    const skipped = plan.skipped.length ? [`${plural(plan.skipped.length, "row")} can't be imported`, "muted"] : [];
+    const skipped = plan.skipped.length ? [`${plural(plan.skipped.length, "row")} won't be imported`, "muted"] : [];
     const repeats = plan.repeats ? [`${plan.repeats === 1 ? "1 track is" : `${plan.repeats.toLocaleString()} tracks are`} a repeat of one already in the CSV, and imported again`, "muted"] : [];
     let noted = false; // once per file, on its first playlist
     const notes = () => (noted ? [] : ((noted = true), [repeats, skipped]));
@@ -1133,32 +1142,6 @@ function renderReview() {
     `Songs added in Spotify after ${from === to ? when(from) : `each file's date (${when(from)} to ${when(to)})`} are kept. ` +
     `That's when the ${from === to ? "file was" : "files were"} last saved: if you edited or copied ${from === to ? "it" : "them"} after exporting, songs added in between count as old.`;
 
-  // Name-search matches: the tracks most worth a look.
-  const box = $("review-searches");
-  box.replaceChildren();
-  box.hidden = !searched.length;
-  if (searched.length) {
-    const misses = searched.filter((s) => !s.match).length;
-    const details = Object.assign(document.createElement("details"), { open: !isSample, className: "searches" });
-    const summary = document.createElement("summary");
-    const one = searched.length === 1;
-    summary.textContent =
-      `${plural(searched.length, "track")} had no Spotify link, so ${one ? "it was" : "they were"} matched by name: ` +
-      `check ${one ? "it" : "these"}${misses ? ` (${misses} not found)` : ""}`;
-    const ol = document.createElement("ol");
-    for (const s of searched) {
-      const li = document.createElement("li");
-      const from = `“${s.row.name || s.row.isrc}”${s.row.artists ? ` – ${firstArtist(s.row.artists)}` : ""}`;
-      const to = s.match ? `“${s.match.name}” – ${s.match.artists}` : "not found, skipped";
-      li.append(`${from} → `, Object.assign(document.createElement("span"), { className: s.match ? "" : "bad", textContent: to }));
-      if (s.match?.note) li.append(Object.assign(document.createElement("span"), { className: "bad", textContent: ` (${s.match.note})` }));
-      if (plans.length > 1) li.append(Object.assign(document.createElement("span"), { className: "detail muted", textContent: ` (${s.playlist})` }));
-      ol.append(li);
-    }
-    details.append(summary, ol);
-    box.append(details);
-  }
-
   // Confirmation for anything that removes songs from an existing playlist.
   $("review-removal").hidden = !removed;
   const [is, was] = removed === 1 ? ["it's", "was"] : ["they're", "were"];
@@ -1169,6 +1152,115 @@ function renderReview() {
   const write = isSample ? "Finish the demo" : "Write to Spotify";
   $("confirm").textContent = removed ? `${write} and remove ${plural(removed, "song")}` : write;
   $("confirm").hidden = !writes;
+}
+
+const trackLabel = (t) => `“${t.name}” – ${t.artists}`;
+
+/** Name-search matches: the tracks most worth a look, doubtful ones first. Each
+ *  can be swapped for another search result, or left out. */
+function renderMatches() {
+  const box = $("review-searches");
+  const doubt = (s) => (s.match ? (s.match.note ? 1 : 2) : 0);
+  const searched = plans.flatMap((o) => o.plan.searched.map((s) => ({ ...s, o }))).sort((a, b) => doubt(a) - doubt(b));
+  box.replaceChildren();
+  box.hidden = !searched.length;
+  if (!searched.length) return;
+  const details = Object.assign(document.createElement("details"), { open: !isSample, className: "searches" });
+  const summary = document.createElement("summary");
+  const ol = document.createElement("ol");
+  const one = searched.length === 1;
+  const count = () => {
+    const out = searched.filter((s) => !chosenTrack(s, s.o.f.picks)).length;
+    summary.textContent =
+      `${plural(searched.length, "track")} had no Spotify link, so ${one ? "it was" : "they were"} matched by name: ` +
+      `check ${one ? "it" : "these"}${out ? ` (${out} left out)` : ""}`;
+  };
+  for (const s of searched) {
+    const li = document.createElement("li");
+    const from = `“${s.row.name || s.row.isrc}”${s.row.artists ? ` – ${firstArtist(s.row.artists)}` : ""}`;
+    const track = chosenTrack(s, s.o.f.picks);
+    const to = document.createElement("span");
+    to.append(Object.assign(document.createElement("span"), { className: track ? "" : "bad", textContent: track ? trackLabel(track) : s.match ? "left out" : "not found, left out" }));
+    if (track?.note) to.append(Object.assign(document.createElement("span"), { className: "bad", textContent: ` (${track.note})` }));
+    const change = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: track ? "Change" : "Choose" });
+    change.setAttribute("aria-label", `${change.textContent} the track for ${from}`);
+    change.addEventListener("click", () => offerChoices(s, { from, to, change, count }));
+    li.append(`${from} → `, to, " ", change);
+    if (plans.length > 1) li.append(Object.assign(document.createElement("span"), { className: "detail muted", textContent: ` (${nameOf(s.o.f)})` }));
+    ol.append(li);
+  }
+  count();
+  details.append(summary, ol);
+  box.append(details);
+}
+
+/** Swap a match's text for a list of what Spotify's search offers for it. The
+ *  list is fetched when asked for, so a review with hundreds of matches needs
+ *  no extra searches. */
+async function offerChoices(s, { from, to, change, count }) {
+  const { picks } = s.o.f;
+  change.disabled = true;
+  change.textContent = "Searching…";
+  let choices;
+  try {
+    choices = await reviewApi.trackChoices({ ...s.row, firstArtist: firstArtist(s.row.artists) });
+  } catch (e) {
+    change.disabled = false;
+    change.textContent = `Try again (${e.message})`;
+    return;
+  } finally {
+    progress(""); // the client may have said it was waiting
+  }
+  // Releases that would read the same are one choice.
+  const options = new Map();
+  for (const t of [chosenTrack(s, picks), s.match, ...choices].filter(Boolean)) {
+    const text = [trackLabel(t), t.album, t.explicit && "explicit"].filter(Boolean).join(" · ");
+    if (!options.has(text)) options.set(text, t);
+  }
+  if (!options.size) return change.replaceWith("(nothing similar on Spotify)");
+  const tracks = [...options.values()];
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", `Track for ${from}`);
+  select.append(...[...options].map(([text, t], i) => new Option(t.note ? `${text} (${t.note})` : text, String(i))), new Option("Leave this song out", ""));
+  select.value = chosenTrack(s, picks) ? "0" : "";
+  let last = select.value;
+  select.addEventListener("change", async () => {
+    if (await pick(s, tracks[select.value] ?? null)) last = select.value;
+    else select.value = last;
+    count();
+    select.focus(); // it can lose focus while the totals are worked out
+  });
+  to.replaceChildren(select);
+  change.remove();
+  select.focus();
+}
+
+/** Import `track` for a looked-up row (null leaves it out), and bring the review's
+ *  totals up to date, so what's written is still exactly what it shows. */
+async function pick({ row, o }, track) {
+  if (running || !plans) return false;
+  const { picks } = o.f;
+  const before = [picks.has(row.row), picks.get(row.row)];
+  picks.set(row.row, track);
+  running = true; // no writing until the totals match
+  render();
+  try {
+    // Reads Spotify only if the new length changes which playlist it goes to.
+    const plan = await planParts(o.plan, reviewApi);
+    refuseClashes(plans.map((other) => (other === o ? { ...o, plan } : other)));
+    o.plan = plan;
+    authMessage("");
+    return true;
+  } catch (e) {
+    if (before[0]) picks.set(row.row, before[1]);
+    else picks.delete(row.row);
+    authMessage(e.message);
+    return false;
+  } finally {
+    running = false;
+    renderReview();
+    render();
+  }
 }
 
 /** Write what the review showed, or the part of it that an error left over. */
@@ -1244,7 +1336,7 @@ function showResults({ created, updated, ambiguous, skipped, partial }, error) {
     URL.revokeObjectURL(link.href);
     link.href = URL.createObjectURL(new Blob([reportCsv(skipped)], { type: "text/csv" }));
     link.download = "skipped-tracks.csv";
-    link.textContent = `Download the skipped-rows report (${plural(skipped.length, "row")} couldn't be imported)`;
+    link.textContent = `Download the skipped-rows report (${plural(skipped.length, "row")} not imported)`;
   }
   link.hidden = !skipped.length;
   $("results").hidden = false;

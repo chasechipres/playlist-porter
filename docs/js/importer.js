@@ -21,35 +21,30 @@ export function spotifyUri(text) {
   return id ? `spotify:${kind}:${id}` : null;
 }
 
-/** URIs in row order, every row that could not be imported, and the rows that
- *  had no URI and were looked up by name: {row, match} where match is the
- *  search result ({uri, name, artists, note?}) or null. */
-export async function resolve(rows, client, source, onProgress = () => {}) {
-  const uris = [];
-  const skipped = [];
-  const searched = [];
-  const skip = (r, reason) =>
-    skipped.push({ file: source, row: r.row, trackName: r.name, artists: r.artists, uri: r.uri, reason });
-
-  for (const [i, r] of rows.entries()) {
-    if (r.uri.startsWith("spotify:local:")) {
-      skip(r, "local file (not on Spotify)");
-    } else if (r.uri) {
-      const uri = spotifyUri(r.uri);
-      if (uri) uris.push(uri);
-      else skip(r, "unrecognised URI");
-    } else if (!r.name && !r.isrc) {
-      skip(r, "no URI and no track name");
+/** What each row is, in row order: {row, uri} to import, {row, reason} when it
+ *  can't be, or {row, match} when it had no URI and was looked up by name.
+ *  `match` is the search result ({uri, name, artists, album, note?}) or null. */
+async function resolve(rows, client, onProgress = () => {}) {
+  const items = [];
+  for (const [i, row] of rows.entries()) {
+    if (row.uri.startsWith("spotify:local:")) {
+      items.push({ row, reason: "local file (not on Spotify)" });
+    } else if (row.uri) {
+      const uri = spotifyUri(row.uri);
+      items.push(uri ? { row, uri } : { row, reason: "unrecognised URI" });
+    } else if (!row.name && !row.isrc) {
+      items.push({ row, reason: "no URI and no track name" });
     } else {
-      const found = await client.searchTrack({ ...r, firstArtist: firstArtist(r.artists) });
-      searched.push({ row: r, match: found });
-      if (found) uris.push(found.uri);
-      else skip(r, "no search match");
+      items.push({ row, match: await client.searchTrack({ ...row, firstArtist: firstArtist(row.artists) }) });
     }
     onProgress(i + 1, rows.length);
   }
-  return { uris, skipped, searched };
+  return items;
 }
+
+/** The track a looked-up row will import: the user's pick, else the match. Null
+ *  when there's neither, or the user left it out. */
+export const chosenTrack = ({ row, match }, picks) => (picks.has(row.row) ? picks.get(row.row) : match);
 
 export function splitParts(name, uris, cap = PLAYLIST_CAP) {
   const chunks = [];
@@ -101,6 +96,8 @@ export function mergeWithExisting(csvUris, current, { mode = "keep", fileTime } 
  *    turns on flow order; leave it undefined to keep CSV order.
  *  - `mode`: "keep" (default) keeps songs added in Spotify after `fileTime`
  *    (the CSV file's date, in ms); "replace" makes the playlist match the CSV.
+ *  - `picks`: a Map of the user's choices for rows looked up by name, from the
+ *    spreadsheet row number to a track, or null to leave the row out.
  *
  *  Each part is {name, action: "create" | "update" | "ambiguous", uris, ...};
  *  updates also carry the playlist and mergeWithExisting's counts. */
@@ -108,7 +105,7 @@ export async function planCsv(
   fileName,
   text,
   client,
-  { name = defaultName(fileName), owned = [], choice, flowStart, mode = "keep", fileTime, onProgress } = {}
+  { name = defaultName(fileName), owned = [], choice, flowStart, mode = "keep", fileTime, picks = new Map(), onProgress } = {}
 ) {
   let rows = readRows(text, fileName);
   let flow = null;
@@ -116,7 +113,28 @@ export async function planCsv(
     flow = flowOrder(rows, flowStart);
     rows = flow.rows;
   }
-  const { uris, skipped, searched } = await resolve(rows, client, fileName, onProgress);
+  const items = await resolve(rows, client, onProgress);
+  const searched = items.filter((it) => it.match !== undefined);
+  return planParts({ fileName, flow, items, searched, name, owned, choice, mode, fileTime, picks, current: new Map() }, client);
+}
+
+/** The plan with its playlists worked out from its rows and picks. Call it again
+ *  after changing `plan.picks`: nothing is searched, and a playlist that was
+ *  already read (kept in `plan.current`) isn't read again. */
+export async function planParts(plan, client) {
+  const { fileName, items, name, owned, choice, mode, fileTime, picks, current } = plan;
+  const uris = [];
+  const skipped = [];
+  for (const it of items) {
+    const uri = it.match === undefined ? it.uri : chosenTrack(it, picks)?.uri;
+    if (uri) {
+      uris.push(uri);
+      continue;
+    }
+    const { row, name: trackName, artists, uri: given } = it.row;
+    const reason = it.reason ?? (it.match ? "left out in the review" : "no search match");
+    skipped.push({ file: fileName, row, trackName, artists, uri: given, reason });
+  }
   const parts = [];
   const split = uris.length ? splitParts(name.trim(), uris) : [];
   for (const [partName, partUris] of split) {
@@ -131,14 +149,16 @@ export async function planCsv(
     } else if (match.status === "none") {
       parts.push({ name: partName, action: "create", uris: partUris, added: partUris.length });
     } else {
-      const current = await client.playlistItems(match.playlist.id);
-      const merged = mergeWithExisting(partUris, current, { mode, fileTime });
-      parts.push({ name: match.playlist.name, action: "update", playlist: match.playlist, before: current.length, ...merged });
+      const { id } = match.playlist;
+      if (!current.has(id)) current.set(id, await client.playlistItems(id));
+      const before = current.get(id);
+      const merged = mergeWithExisting(partUris, before, { mode, fileTime });
+      parts.push({ name: match.playlist.name, action: "update", playlist: match.playlist, before: before.length, ...merged });
     }
   }
   // Tracks the CSV lists more than once. They're all imported, as the CSV says.
   const repeats = uris.length - new Set(uris).size;
-  return { fileName, flow, searched, skipped, parts, repeats };
+  return { ...plan, skipped, parts, repeats };
 }
 
 /** Which files would write to the same playlist, or create two with one name.
