@@ -46,6 +46,8 @@ let owned = null; // the user's own playlists, once fetched
 let loadingOwned = false;
 let setupWanted = false; // Import was clicked before an app was set up
 let pendingAuth = null; // {verifier, state} while sign-in runs in a popup
+let checking = null; // AbortController while the review is being prepared
+let popupClosed = false; // the sign-in window went away without an answer (yet)
 let pendingImport = false; // go on to the review once signed in
 let plans = null; // [{f, plan}] shown in the review, until written or changed
 let step = 1; // the one open step: 1 Load, 2 Check, 3 Import
@@ -78,8 +80,9 @@ function auth() {
   return clientId ? new Auth({ clientId, redirectUri, storage: local }) : null;
 }
 
-function client(a) {
-  return new SpotifyClient(a, { onWait: (s) => progress(`Spotify asked us to slow down; waiting ${s}s…`) });
+function client(a, { signal } = {}) {
+  const onWait = (s, why) => progress(why === "busy" ? `Spotify asked us to slow down; waiting ${s}s…` : `Spotify isn't answering; trying again in ${s}s…`);
+  return new SpotifyClient(a, { onWait, signal });
 }
 
 /** A plain sign-in or import problem shown in step 3, or clear it with "". */
@@ -131,7 +134,7 @@ function render() {
   $("setup").hidden = !!a;
   $("connected").hidden = !a;
   $("auth-status").textContent = pendingAuth
-    ? "Finish signing in in the Spotify window…"
+    ? popupClosed ? "The Spotify window was closed. Sign in again to continue." : "Finish signing in in the Spotify window…"
     : signedIn
       ? "Signed in to Spotify"
       : needsNewScope
@@ -210,6 +213,7 @@ function render() {
         ? "You'll sign in first. Nothing changes until you confirm."
         : "Nothing changes in Spotify until you confirm.";
   for (const el of [$("public"), ...document.querySelectorAll('input[name="mode"]')]) el.disabled = running;
+  $("stop-checking").hidden = !checking;
   $("review").hidden = !plans;
   $("review-title").textContent = isSample ? "Demo review: nothing will be sent to Spotify" : "Check before writing to Spotify";
   $("confirm").disabled = running;
@@ -850,11 +854,25 @@ function signIn() {
   const verifier = makeVerifier();
   const state = makeState();
   pendingAuth = { verifier, state };
+  popupClosed = false;
+  watchPopup(popup, state);
   local.setItem(POPUP_KEY, state);
   render();
   challengeFor(verifier).then((challenge) => {
     popup.location.href = authorizeUrl(a.clientId, redirectUri, challenge, state);
   });
+}
+
+/** Say so when the sign-in window is closed early. The sign-in stays open for an
+ *  answer all the same, because some pages make an open window look closed. */
+function watchPopup(popup, state) {
+  const timer = setInterval(() => {
+    if (pendingAuth?.state !== state) return clearInterval(timer);
+    if (!popup.closed) return;
+    clearInterval(timer);
+    popupClosed = true;
+    render();
+  }, 1000);
 }
 
 /** Fallback: sign in by leaving the page. Loaded files are lost. */
@@ -966,12 +984,14 @@ async function prepare() {
   if ((!isSample && !a?.isSignedIn()) || !list.length || running) return;
   pendingImport = false;
   running = true;
+  checking = new AbortController();
+  const { signal } = checking;
   plans = null;
   $("results").hidden = true;
   authMessage("");
   render();
   try {
-    const api = isSample ? demoApi : client(a);
+    const api = isSample ? demoApi : client(a, { signal });
     if (isSample) demoOwned ??= await api.ownedPlaylists();
     else if (!owned) {
       progress("Looking up your playlists…");
@@ -984,7 +1004,9 @@ async function prepare() {
     }
     const out = [];
     for (const [i, f] of list.entries()) {
-      progress(`Checking ${i + 1} of ${list.length}: ${nameOf(f)}…`);
+      const where = `Checking ${i + 1} of ${list.length}: ${nameOf(f)}`;
+      progress(`${where}…`);
+      const searches = !f.rows.every((r) => r.uri);
       const plan = await planCsv(f.file.name, await f.file.text(), api, {
         name: nameOf(f),
         owned: isSample ? demoOwned : owned,
@@ -992,17 +1014,23 @@ async function prepare() {
         flowStart: flowStartOf(f),
         mode: updateMode(),
         fileTime: f.file.lastModified,
+        onProgress: (n, of) => {
+          signal.throwIfAborted(); // the demo has no client to stop it
+          if (searches) progress(n < of ? `${where}, track ${(n + 1).toLocaleString()} of ${of.toLocaleString()}…` : `${where}…`);
+        },
       });
+      signal.throwIfAborted();
       out.push({ f, plan });
     }
     plans = out;
     progress("");
     renderReview();
   } catch (e) {
-    progress("");
-    authMessage(e.message);
+    progress(signal.aborted ? "Cancelled. Nothing was changed." : "");
+    if (!signal.aborted) authMessage(e.message);
   } finally {
     running = false;
+    checking = null;
     render();
     if (plans) $("review").scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1223,6 +1251,7 @@ $("to-import").addEventListener("click", () => goTo(3));
 for (const b of document.querySelectorAll("[data-goto]")) b.addEventListener("click", () => goTo(Number(b.dataset.goto)));
 $("confirm").addEventListener("click", writePlans);
 $("cancel-review").addEventListener("click", changed);
+$("stop-checking").addEventListener("click", () => checking?.abort());
 window.addEventListener("beforeunload", (e) => {
   if (running) e.preventDefault();
 });

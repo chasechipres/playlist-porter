@@ -10,6 +10,34 @@ export const CLIENT_ID_KEY = "playlist-porter:client-id";
 
 export class AuthError extends Error {}
 
+const TIMEOUT = 30_000; // ms
+
+/** fetch that gives up after `timeout` ms, answer included, or when `signal`
+ *  aborts. Returns {status, headers, text}. When Spotify can't be reached it
+ *  throws an Error with `offline: true`; an abort throws the signal's reason. */
+export async function fetchText(fetch, url, init = {}, { signal, timeout = TIMEOUT } = {}) {
+  signal?.throwIfAborted();
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  signal?.addEventListener("abort", abort);
+  const timer = setTimeout(abort, timeout);
+  try {
+    const resp = await fetch(url, { ...init, signal: stop.signal });
+    return { status: resp.status, headers: resp.headers, text: await resp.text() };
+  } catch {
+    signal?.throwIfAborted();
+    const why = stop.signal.aborted ? "Spotify didn't answer in time." : "Couldn't reach Spotify.";
+    throw Object.assign(new Error(`${why} Check your internet connection, then try again.`), { offline: true });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+// One refresh at a time per browser storage: the page makes an Auth whenever it
+// needs one, and a refresh can replace the refresh token the other would use.
+const refreshing = new WeakMap(); // storage -> promise of the new token
+
 // Spotify Client IDs are 32 hexadecimal characters.
 const CLIENT_ID_RE = /^[0-9a-f]{32}$/i;
 export const CLIENT_ID_HELP =
@@ -106,17 +134,17 @@ export class Auth {
   }
 
   async _tokenRequest(form) {
-    const resp = await this._fetch(TOKEN_URL, {
+    const resp = await fetchText(this._fetch, TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(form).toString(),
     });
-    const text = await resp.text();
+    const { text } = resp;
     let data = {};
     try {
       data = text ? JSON.parse(text) : {};
     } catch {}
-    if (resp.status !== 200) throw new AuthError(this.tokenErrorMessage(resp.status, data, text));
+    if (resp.status !== 200) throw Object.assign(new AuthError(this.tokenErrorMessage(resp.status, data, text)), { code: data.error });
     return data;
   }
 
@@ -163,16 +191,37 @@ export class Auth {
     return this._store(data);
   }
 
-  async refresh() {
+  /** A new access token. Calls that overlap share one request. */
+  refresh() {
+    let running = refreshing.get(this.storage);
+    if (!running) {
+      running = this._refresh().finally(() => refreshing.delete(this.storage));
+      refreshing.set(this.storage, running);
+    }
+    return running;
+  }
+
+  async _refresh() {
     const current = this.load();
     if (!current || current.client_id !== this.clientId || !current.refresh_token) {
       throw new AuthError("Not signed in. Sign in with Spotify first.");
     }
-    const data = await this._tokenRequest({
-      grant_type: "refresh_token",
-      refresh_token: current.refresh_token,
-      client_id: this.clientId,
-    });
+    let data;
+    try {
+      data = await this._tokenRequest({
+        grant_type: "refresh_token",
+        refresh_token: current.refresh_token,
+        client_id: this.clientId,
+      });
+    } catch (e) {
+      if (e.code !== "invalid_grant") throw e;
+      // Another tab may have just refreshed, or signed in again: use its token.
+      const latest = this.load();
+      if (latest?.client_id === this.clientId && latest.refresh_token !== current.refresh_token) return latest;
+      // A sign-in lasts 6 months, and refreshing doesn't extend it. Trying again can't help.
+      this.signOut();
+      throw new AuthError("Your Spotify sign-in has expired. Sign in again to continue.");
+    }
     return this._store(data, current);
   }
 
