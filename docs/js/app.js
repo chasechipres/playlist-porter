@@ -22,7 +22,7 @@ import { firstArtist, readRows } from "./csv.js";
 import { audioFeaturesWarning, collectCsvs, summarize, summaryText } from "./files.js";
 import { DemoSpotify, exampleFor } from "./demo.js";
 import { camelot, flowOrder } from "./flow.js";
-import { applyPlan, planCsv, reportCsv } from "./importer.js";
+import { applyPlan, clashingPlans, planCsv, reportCsv, sharedTargets } from "./importer.js";
 import { defaultName, matchPlaylist } from "./names.js";
 import { SpotifyClient } from "./spotify.js";
 import { energyPoints, keyHue, pickImage, placeholderCover, smoothPath } from "./viz.js";
@@ -48,6 +48,7 @@ let setupWanted = false; // Import was clicked before an app was set up
 let pendingAuth = null; // {verifier, state} while sign-in runs in a popup
 let pendingImport = false; // go on to the review once signed in
 let plans = null; // [{f, plan}] shown in the review, until written or changed
+let unfinished = null; // after an error: {todo, done}, the plans still to write and the results so far
 let step = 1; // the one open step: 1 Load, 2 Check, 3 Import
 let isSample = false; // the bundled example is loaded: its import is a demo
 let demoApi = null; // the pretend Spotify the example imports into
@@ -187,8 +188,9 @@ function render() {
   const warning = audioFeaturesWarning(summary, flowOn());
   $("audio-warning").textContent = warning;
   $("audio-warning").hidden = !warning;
+  for (const f of list) renderTarget(f, signedIn);
+  markClashes(list);
   for (const f of list) {
-    renderTarget(f, signedIn);
     renderCover(f);
     f.nameInput.disabled = running;
     f.startLabel.textContent = nameOf(f) || f.file.name;
@@ -203,7 +205,7 @@ function render() {
   $("import-hint").textContent = isSample
     ? "Demo: a pretend Spotify inside this page plays the part, so no account is needed and nothing is sent to Spotify."
     : notReady.length
-    ? `Name each playlist, and choose which to update where several match (step 2).`
+    ? `Name each playlist, give each file a playlist of its own, and choose which to update where several match (step 2).`
     : !a
       ? "You'll connect your Spotify app first. Nothing changes until you confirm."
       : !signedIn
@@ -214,6 +216,8 @@ function render() {
   $("review-title").textContent = isSample ? "Demo review: nothing will be sent to Spotify" : "Check before writing to Spotify";
   $("confirm").disabled = running;
   $("cancel-review").disabled = running;
+  $("write-rest").hidden = !unfinished;
+  $("write-rest").disabled = running;
 }
 
 /** Anything that changes what would be written discards the current review. */
@@ -271,6 +275,7 @@ async function showFiles(items) {
   );
 
   plans = null;
+  unfinished = null;
   $("results").hidden = true;
   $("ai-result").hidden = !aiApplied;
   if (!ai) resetAi();
@@ -815,6 +820,28 @@ function renderTarget(f, signedIn) {
   else if (v) f.choice = { playlist: f.ambiguousCandidates[Number(v)] };
 }
 
+const quoted = (names) => names.map((n) => `“${n}”`).join(", ");
+
+/** Files that would write to the same playlist aren't ready: the later one would
+ *  replace the earlier one's tracks. Known once the user's playlists are. */
+function markClashes(list) {
+  if (isSample || !owned) return;
+  const clashes = sharedTargets(list.map((f) => (!f.ready ? [] : f.choice?.playlist ? [f.choice] : [{ name: nameOf(f) }])));
+  list.forEach((f, i) => {
+    f.target.querySelector(".clash")?.remove();
+    if (!clashes[i].length) return;
+    f.ready = false;
+    const others = quoted(clashes[i].map((j) => list[j].file.name));
+    f.target.classList.add("bad");
+    f.target.append(
+      Object.assign(document.createElement("span"), {
+        className: "clash",
+        textContent: ` Also the playlist for ${others}: the last one written would replace the other's tracks. Rename one of them.`,
+      })
+    );
+  });
+}
+
 // ---------- Step 3: sign in only when importing ----------
 
 function startImport() {
@@ -967,6 +994,7 @@ async function prepare() {
   pendingImport = false;
   running = true;
   plans = null;
+  unfinished = null;
   $("results").hidden = true;
   authMessage("");
   render();
@@ -979,7 +1007,7 @@ async function prepare() {
     }
     render(); // now each file shows what it updates; some may need a choice
     if (list.some((f) => !f.ready)) {
-      progress("Choose which playlist to update where several match, then click Import again.");
+      progress("Some playlists need a look in step 2 (Check): choose which one to update, or rename one of two files for the same playlist. Then click Import again.");
       return;
     }
     const out = [];
@@ -995,6 +1023,9 @@ async function prepare() {
       });
       out.push({ f, plan });
     }
+    // Parts of a split playlist only show here which playlists they'd write to.
+    const i = clashingPlans(out.map((o) => o.plan)).findIndex((others) => others.length);
+    if (i >= 0) throw new Error(`“${list[i].file.name}” and another file would write to the same playlist, and the later one would replace the other's tracks. Rename one of them in step 2.`);
     plans = out;
     progress("");
     renderReview();
@@ -1085,24 +1116,34 @@ function renderReview() {
   $("confirm").hidden = !writes;
 }
 
-async function writePlans() {
-  if (!plans || running) return;
+/** Write what the review showed, or the part of it that an error left over. */
+async function writePlans(todo, done = {}) {
+  if (!todo || running) return;
   const a = isSample ? null : auth();
-  const todo = plans;
+  if (a && !a.isSignedIn()) return authMessage(`Sign in to Spotify again, then click ${plans ? "Write to Spotify" : "Write the rest"}.`), render();
   running = true;
+  unfinished = null;
+  authMessage("");
   render();
   $("log").replaceChildren();
   const api = isSample ? demoApi : client(a);
-  const result = { created: [], updated: [], ambiguous: [], skipped: [] };
+  const lists = ["created", "updated", "ambiguous", "skipped"];
+  const result = { partial: null };
+  for (const k of lists) result[k] = [...(done[k] ?? [])];
   let error = null;
+  let at = 0;
   try {
     for (const [i, { plan }] of todo.entries()) {
+      at = i;
       progress(`Writing ${i + 1} of ${todo.length}…`);
-      const r = await applyPlan(plan, api, { isPublic: $("public").checked, owned: isSample ? demoOwned : owned, log: (text, url) => log(text, { url }) });
-      for (const k of Object.keys(result)) result[k].push(...r[k]);
+      const r = await applyPlan(plan, api, { isPublic: $("public").checked, owned: (isSample ? demoOwned : owned) ?? [], log: (text, url) => log(text, { url }) });
+      for (const k of lists) result[k].push(...r[k]);
     }
   } catch (e) {
     error = e;
+    for (const k of lists) result[k].push(...(e.result?.[k] ?? []));
+    result.partial = e.result?.partial ?? null;
+    unfinished = { todo: [{ ...todo[at], plan: e.rest ?? todo[at].plan }, ...todo.slice(at + 1)], done: result };
     log(e.message, { error: true });
   } finally {
     plans = null;
@@ -1113,7 +1154,7 @@ async function writePlans() {
   }
 }
 
-function showResults({ created, updated, ambiguous, skipped }, error) {
+function showResults({ created, updated, ambiguous, skipped, partial }, error) {
   $("results-title").textContent = error ? "Stopped by an error" : isSample ? "Demo done" : "Done";
   const parts = [`${created.length} created`, `${updated.length} updated`];
   if (ambiguous.length) parts.push(`${ambiguous.length} skipped because several playlists matched`);
@@ -1122,12 +1163,12 @@ function showResults({ created, updated, ambiguous, skipped }, error) {
   importLine = error ? "Stopped by an error" : `${isSample ? "Demo done" : "Done"}: ${parts.slice(0, 2).join(", ")}`;
   const ul = $("results-list");
   ul.replaceChildren();
-  const row = (p, what) => {
+  const row = (p, what, size = plural(p.count, "track")) => {
     const li = document.createElement("li");
     const name = p.url
       ? Object.assign(document.createElement("a"), { href: p.url, target: "_blank", rel: "noopener", textContent: p.name })
       : Object.assign(document.createElement("span"), { textContent: p.name });
-    const bits = [what, plural(p.count, "track")];
+    const bits = [what, size];
     if (p.kept) bits.push(`${p.kept} kept`);
     if (p.removed) bits.push(`${p.removed} removed`);
     li.append(name, Object.assign(document.createElement("span"), { className: "meta", textContent: ` ${bits.join(" · ")}` }));
@@ -1135,9 +1176,13 @@ function showResults({ created, updated, ambiguous, skipped }, error) {
   };
   created.forEach((p) => row(p, "new"));
   updated.forEach((p) => row(p, "updated"));
+  if (partial) row(partial, "unfinished", `at least ${partial.written.toLocaleString()} of ${plural(partial.count, "track")}`);
   $("results-error").hidden = !error;
   $("results-error").textContent = error
-    ? `${error.message} Playlists listed above were already written; the rest weren't changed. Click Import to try again.`
+    ? `${error.message} ` +
+      (partial ? `“${partial.name}” is unfinished: it may be missing tracks, or songs you'd added to it, until you click Write the rest. ` : "") +
+      (created.length || updated.length ? `${partial ? "The others" : "The playlists"} listed above are complete. ` : "") +
+      `Write the rest picks up where this stopped and writes exactly what you reviewed.`
     : "";
   const link = $("report");
   if (skipped.length) {
@@ -1226,7 +1271,8 @@ $("sample").addEventListener("click", loadSample);
 $("load-own").addEventListener("click", () => goTo(1));
 $("to-import").addEventListener("click", () => goTo(3));
 for (const b of document.querySelectorAll("[data-goto]")) b.addEventListener("click", () => goTo(Number(b.dataset.goto)));
-$("confirm").addEventListener("click", writePlans);
+$("confirm").addEventListener("click", () => writePlans(plans));
+$("write-rest").addEventListener("click", () => writePlans(unfinished?.todo, unfinished?.done));
 $("cancel-review").addEventListener("click", changed);
 window.addEventListener("beforeunload", (e) => {
   if (running) e.preventDefault();

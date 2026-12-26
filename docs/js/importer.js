@@ -139,14 +139,35 @@ export async function planCsv(
   return { fileName, flow, searched, skipped, parts };
 }
 
-/** Write a plan to Spotify. New playlists are added to `owned`; a second plan
- *  in the same run that would create the same name updates that one instead. */
+/** Which files would write to the same playlist, or create two with one name.
+ *  Each write sets a playlist's whole contents, so the later file would replace
+ *  the earlier one's tracks. `targets` is a list per file of what it writes:
+ *  {playlist} to update that one, {name} to create it. Returns, for each file,
+ *  the indexes of the others it clashes with. */
+export function sharedTargets(targets) {
+  const users = new Map(); // playlist -> indexes of the files that write to it
+  const keys = targets.map((list) => new Set(list.map((t) => (t.playlist ? `id ${t.playlist.id}` : `new ${t.name.trim()}`))));
+  keys.forEach((set, i) => set.forEach((key) => users.set(key, [...(users.get(key) ?? []), i])));
+  return keys.map((set, i) => [...new Set([...set].flatMap((key) => users.get(key)))].filter((j) => j !== i));
+}
+
+/** The same check on finished plans, which also know a split playlist's parts. */
+export const clashingPlans = (plans) => sharedTargets(plans.map((plan) => plan.parts.filter((p) => p.action !== "ambiguous")));
+
+/** Write a plan to Spotify. New playlists are added to `owned`.
+ *
+ *  If Spotify stops it part-way, the error carries what it had done, as
+ *  `result` (the same shape as the return value, plus `partial`: the playlist
+ *  it stopped in, with how many tracks are known to be there), and `rest`: a
+ *  plan for what's left. That one sets the unfinished playlist's contents from
+ *  the start, so it's right whether or not the last request got through. */
 export async function applyPlan(plan, client, { isPublic = false, owned = [], log = () => {} } = {}) {
   const created = [];
   const updated = [];
   const ambiguous = [];
+  let written = 0; // tracks known to be in the playlist being written
   if (!plan.parts.length) log(`${plan.fileName}: no importable tracks; no playlist created or changed.`);
-  for (const part of plan.parts) {
+  for (const [n, part] of plan.parts.entries()) {
     if (part.action === "ambiguous") {
       const names = part.candidates.map((p) => `'${p.name}'`).join(", ");
       ambiguous.push({ name: part.name, candidates: part.candidates });
@@ -154,27 +175,35 @@ export async function applyPlan(plan, client, { isPublic = false, owned = [], lo
       continue;
     }
     let playlist = part.playlist;
-    if (part.action === "create") playlist = owned.find((p) => p.createdHere && p.name === part.name);
     const replacing = !!playlist;
-    if (!playlist) {
-      playlist = { ...(await client.createPlaylist(part.name, isPublic)), name: part.name, createdHere: true };
-      owned.push(playlist);
-    }
-    let start = 0;
-    if (replacing) {
-      // PUT replaces everything with the first batch; the rest are appended.
-      await client.replaceItems(playlist.id, part.uris.slice(0, BATCH_SIZE));
-      start = BATCH_SIZE;
-    }
-    for (let i = start; i < part.uris.length; i += BATCH_SIZE) {
-      await client.addItems(playlist.id, part.uris.slice(i, i + BATCH_SIZE));
+    written = 0;
+    try {
+      if (!playlist) {
+        playlist = { ...(await client.createPlaylist(part.name, isPublic)), name: part.name };
+        owned.push(playlist);
+      }
+      while (written < part.uris.length) {
+        const batch = part.uris.slice(written, written + BATCH_SIZE);
+        // PUT replaces everything with the first batch; the rest are appended.
+        if (replacing && !written) await client.replaceItems(playlist.id, batch);
+        else await client.addItems(playlist.id, batch);
+        written += batch.length;
+      }
+    } catch (e) {
+      const url = playlist?.external_urls?.spotify ?? "";
+      const partial = playlist ? { name: playlist.name, id: playlist.id, url, written, count: part.uris.length } : null;
+      e.result = { created, updated, ambiguous, skipped: plan.skipped, partial };
+      // A playlist created just now is still a new one to the user.
+      const unfinished = playlist ? { ...part, action: "update", playlist, isNew: part.isNew || !replacing } : part;
+      e.rest = { ...plan, skipped: [], parts: [unfinished, ...plan.parts.slice(n + 1)] };
+      throw e;
     }
     const url = playlist.external_urls?.spotify ?? "";
     const count = part.uris.length;
     // An updated playlist keeps its real Spotify name.
     const entry = { name: playlist.name, id: playlist.id, url, count, kept: part.kept?.length ?? 0, removed: part.removed ?? 0 };
     const tracks = `${count} track${count === 1 ? "" : "s"}`;
-    if (replacing) {
+    if (replacing && !part.isNew) {
       updated.push(entry);
       log(`Updated '${playlist.name}': now ${tracks}`, url);
     } else {

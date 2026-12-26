@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseCsv } from "../docs/js/csv.js";
-import { PLAYLIST_CAP, applyPlan, importCsv, mergeWithExisting, planCsv, reportCsv, splitParts } from "../docs/js/importer.js";
+import {
+  PLAYLIST_CAP,
+  applyPlan,
+  clashingPlans,
+  importCsv,
+  mergeWithExisting,
+  planCsv,
+  reportCsv,
+  sharedTargets,
+  splitParts,
+} from "../docs/js/importer.js";
 import { FakeClient, csv, uri } from "./helpers.js";
 
 test("keeps CSV order and mixes in search results", async () => {
@@ -335,14 +345,95 @@ test("applying a plan returns links and counts for the results screen", async ()
   assert.deepEqual(rb.created.map((c) => [c.name, c.count, c.kept, c.removed, !!c.url]), [["Fresh", 1, 0, 0, true]]);
 });
 
-test("two plans creating the same name: the second updates the first's playlist", async () => {
+// ---------- Two files, one playlist ----------
+
+test("two files for the same playlist are found before anything is written", async () => {
+  const { client, owned } = withExisting([["Road Trip", [uri(90)]], ["Chill", [uri(91)]]]);
+  const plan = (file, n) => planCsv(file, csv([[uri(n), "A", "X", "", ""]]), client, { owned });
+  const plans = [await plan("Road_Trip.csv", 1), await plan("Chill.csv", 2), await plan("Road Trip.csv", 3), await plan("New.csv", 4)];
+  assert.deepEqual(clashingPlans(plans), [[2], [], [0], []]);
+  assert.deepEqual(client.addCalls, []);
+});
+
+test("two new playlists with one name clash; other names, and separate playlists sharing a name, don't", () => {
+  const [a, b] = [{ id: "a", name: "Mix" }, { id: "b", name: "Mix" }];
+  assert.deepEqual(sharedTargets([[{ name: "Mix" }], [{ name: "Mix " }], [{ name: "Mix 2" }]]), [[1], [0], []]);
+  assert.deepEqual(sharedTargets([[{ playlist: a }], [{ playlist: b }], [{ name: "Mix" }], []]), [[], [], [], []]);
+});
+
+test("parts of a split playlist clash with a file for the same part", async () => {
+  const { client, owned } = withExisting([["Huge (Part 2 of 2)", [uri(99_999)]]]);
+  const big = await planCsv("Huge.csv", csv(Array.from({ length: 10_001 }, (_, i) => [uri(i), "T", "A", "", ""])), client, { owned });
+  const small = await planCsv("x.csv", csv([[uri(1), "A", "X", "", ""]]), client, { owned, name: "Huge (Part 2 of 2)" });
+  assert.deepEqual(clashingPlans([big, small]), [[1], [0]]);
+});
+
+test("a plan to create a playlist never writes over one made earlier with that name", async () => {
   const client = new FakeClient();
   const owned = [];
   const p1 = await planCsv("Mix.csv", csv([[uri(1), "A", "X", "", ""]]), client, { owned });
   const p2 = await planCsv("Mix.csv", csv([[uri(2), "B", "X", "", ""]]), client, { owned });
   await applyPlan(p1, client, { owned });
-  const r2 = await applyPlan(p2, client, { owned });
-  assert.deepEqual([r2.created.length, r2.updated.length], [0, 1]);
+  await applyPlan(p2, client, { owned });
+  assert.deepEqual([client.playlists.pl0.items, client.playlists.pl1.items], [[uri(1)], [uri(2)]]);
+});
+
+// ---------- A write that stops part-way ----------
+
+/** Make the nth add request (from 1) fail, after or before it took effect. */
+function failAdd(client, n, { applied = false } = {}) {
+  const add = client.addItems.bind(client);
+  let calls = 0;
+  client.addItems = async (id, uris) => {
+    if (++calls !== n) return add(id, uris);
+    if (applied) await add(id, uris);
+    throw new Error("502");
+  };
+}
+
+test("an update that stops part-way is reported, and the rest finishes it with the kept songs", async () => {
+  const { client, owned } = withExisting([["big", [uri(900), uri(901)]]]);
+  client.addedAt = { [uri(900)]: AFTER, [uri(901)]: AFTER };
+  const rows = Array.from({ length: 250 }, (_, i) => [uri(i), `T${i}`, "A", "", ""]);
+  const plan = await planCsv("big.csv", csv(rows), client, { owned, fileTime: EXPORT });
+  failAdd(client, 1, { applied: true }); // Spotify took the second batch but answered with an error
+  const e = await applyPlan(plan, client, { owned }).then(assert.fail, (err) => err);
+  assert.deepEqual([e.result.created, e.result.updated], [[], []]);
+  assert.deepEqual([e.result.partial.name, e.result.partial.written, e.result.partial.count], ["big", 100, 252]);
+
+  const { updated } = await applyPlan(e.rest, client, { owned });
+  assert.deepEqual(updated.map((u) => [u.id, u.count, u.kept]), [["old0", 252, 2]]);
+  // No track twice, and the songs added in Spotify are back.
+  assert.deepEqual(client.playlists.old0.items, [...rows.map((r) => r[0]), uri(900), uri(901)]);
+});
+
+test("a new playlist that stops part-way is finished, not created again", async () => {
+  const client = new FakeClient();
+  const owned = [];
+  const plan = await planCsv("New.csv", csv(Array.from({ length: 150 }, (_, i) => [uri(i), "T", "A", "", ""])), client, { owned });
+  failAdd(client, 2);
+  const e = await applyPlan(plan, client, { owned }).then(assert.fail, (err) => err);
+  assert.deepEqual([e.result.partial.id, e.result.partial.written], ["pl0", 100]);
+  const { created, updated } = await applyPlan(e.rest, client, { owned });
+  assert.deepEqual([created.map((c) => [c.id, c.count]), updated], [[["pl0", 150]], []]);
   assert.deepEqual(Object.keys(client.playlists), ["pl0"]);
-  assert.deepEqual(client.playlists.pl0.items, [uri(2)]);
+  assert.equal(client.playlists.pl0.items.length, 150);
+});
+
+test("parts finished before the error are reported and not written again", async () => {
+  const client = new FakeClient();
+  const owned = [];
+  const plan = await planCsv("Huge.csv", csv(Array.from({ length: 10_001 }, (_, i) => [uri(i), "T", "A", "", ""])), client, { owned });
+  const create = client.createPlaylist.bind(client);
+  let fail = true;
+  client.createPlaylist = async (name, isPublic) => {
+    if (fail && name.includes("Part 2")) throw new Error("500");
+    return create(name, isPublic);
+  };
+  const e = await applyPlan(plan, client, { owned }).then(assert.fail, (err) => err);
+  assert.deepEqual([e.result.created.map((c) => c.name), e.result.partial], [["Huge (Part 1 of 2)"], null]);
+  fail = false;
+  const { created } = await applyPlan(e.rest, client, { owned });
+  assert.deepEqual(created.map((c) => c.name), ["Huge (Part 2 of 2)"]);
+  assert.equal(client.playlists.pl0.items.length, 10_000);
 });
