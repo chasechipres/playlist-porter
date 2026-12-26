@@ -27,7 +27,7 @@ Not affiliated with or endorsed by Spotify.
 ## Highlights
 
 - **No limits of its own.** Free tiers of playlist-transfer sites stop at a few hundred songs. Here the only cap is Spotify's 10,000 tracks per playlist, and bigger CSVs are split into parts.
-- **Private by design.** CSVs are read in the browser, the zip from Exportify is unzipped in the browser, and the page talks only to Spotify. No analytics, no backend.
+- **Private by design.** CSVs are read in the browser, the zip from Exportify is unzipped in the browser, and the page talks only to Spotify: a content security policy has the browser block anything else. No analytics, no backend.
 - **Bring your own Spotify app.** Sign-in uses OAuth Authorization Code with PKCE, so there's no client secret to paste or leak. The page walks you through the two-minute setup.
 - **Flow order.** Re-sequences a playlist like a DJ set: each next track is in a compatible key on the Camelot wheel and within about 6% BPM, while Spotify's Energy values shape a build, a peak and a cool-down. The preview draws the curve, with each track coloured by its key.
 - **Rework with Claude, without editing CSVs.** Say "split this by mood" or "45 minutes for the gym", paste the copied list into a page that runs inside Claude, and one button brings the new playlists back. An ordinary Claude chat works too. Claude answers with track numbers and the page rebuilds the playlists from your own rows, so it can't add a song or change a link.
