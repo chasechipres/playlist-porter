@@ -165,3 +165,39 @@ test("a bad Client ID gets a plain explanation pointing to Change app", async ()
   const { auth } = make([[400, { error: "invalid_client", error_description: "Invalid client" }]]);
   await assert.rejects(auth.exchangeCode("x", "y"), /doesn't recognise this Client ID.*Change app/);
 });
+
+test("an expired sign-in is forgotten, and says to sign in again", async () => {
+  const { auth, fetch } = make([[400, { error: "invalid_grant", error_description: "Refresh token expired" }]]);
+  auth._store({ access_token: "old", refresh_token: "r", expires_in: 0 });
+  await assert.rejects(auth.accessToken(), (e) => e instanceof AuthError && /sign-in has expired\. Sign in again/.test(e.message));
+  assert.deepEqual([auth.hasToken(), auth.isSignedIn(), fetch.calls.length], [false, false, 1]);
+});
+
+test("any other refresh problem keeps the sign-in", async () => {
+  const { auth } = make([[503, null]]);
+  auth._store({ access_token: "old", refresh_token: "r", expires_in: 0 });
+  await assert.rejects(auth.accessToken(), /503/);
+  assert.equal(auth.isSignedIn(), true);
+});
+
+test("overlapping refreshes share one request, even from separate Auth objects", async () => {
+  const { auth, fetch, storage } = make([[200, { access_token: "new", refresh_token: "r2", expires_in: 3600 }], [200, { access_token: "newer", expires_in: 3600 }]]);
+  auth._store({ access_token: "old", refresh_token: "r", expires_in: 0 });
+  const other = new Auth({ clientId: "cid", redirectUri: "https://r/", storage, fetch, now: () => 1e6 });
+  assert.deepEqual(await Promise.all([auth.accessToken(), other.accessToken(), auth.accessToken()]), ["new", "new", "new"]);
+  assert.equal(fetch.calls.length, 1);
+  await auth.refresh(); // a later one is a new request
+  assert.equal(fetch.calls.length, 2);
+});
+
+test("a refresh another tab got to first uses that tab's token", async () => {
+  const { auth, storage } = make([]);
+  auth._store({ access_token: "old", refresh_token: "r", expires_in: 0 });
+  auth._fetch = async () => {
+    const t = auth.load();
+    storage.setItem("playlist-porter:token", JSON.stringify({ ...t, access_token: "theirs", refresh_token: "r2", expires_at: 9e9 }));
+    return { status: 400, text: async () => JSON.stringify({ error: "invalid_grant" }) };
+  };
+  assert.equal(await auth.accessToken(), "theirs");
+  assert.equal(auth.isSignedIn(), true);
+});

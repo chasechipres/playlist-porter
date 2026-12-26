@@ -1,5 +1,7 @@
 // The few Spotify Web API calls this tool needs, with retry on rate limits.
 
+import { fetchText } from "./auth.js";
+
 export const API_BASE = "https://api.spotify.com/v1";
 export const SEARCH_LIMIT = 10; // Spotify's maximum since the February 2026 changes
 
@@ -18,36 +20,61 @@ export function notAllowlistedMessage(detail) {
   );
 }
 
-const realSleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+/** Wait `s` seconds, or until `signal` aborts. */
+const realSleep = (s, signal) =>
+  new Promise((done) => {
+    const timer = setTimeout(done, s * 1000);
+    signal?.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+  });
 
+/** Seconds to wait: the header is a number of seconds, or a date. */
 function retryAfter(resp) {
-  const v = Number(resp.headers.get("retry-after") ?? "5");
+  const header = resp.headers.get("retry-after") ?? "5";
+  const v = header.trim() && Number.isFinite(Number(header)) ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
   return Number.isFinite(v) ? Math.max(1, v) : 5;
 }
 
 export class SpotifyClient {
   constructor(
     auth,
-    { fetch = globalThis.fetch.bind(globalThis), sleep = realSleep, maxRetries = 8, maxRetryWait = 600, onWait = () => {} } = {}
+    { fetch = globalThis.fetch.bind(globalThis), sleep = realSleep, maxRetries = 8, maxOfflineRetries = 3, maxRetryWait = 600, onWait = () => {}, signal } = {}
   ) {
     this.auth = auth;
     this._fetch = fetch;
+    this._searched = new Map(); // search URL -> answer, for songs that are in several places
     this._sleep = sleep;
     this.maxRetries = maxRetries;
     this.maxRetryWait = maxRetryWait;
-    this.onWait = onWait;
+    this.maxOfflineRetries = maxOfflineRetries;
+    this.onWait = onWait; // (seconds, "busy" when Spotify asked for the wait, else "failed")
+    this.signal = signal; // stops between requests, and cuts a wait short
   }
 
   async request(method, path, { params, body } = {}) {
     let url = API_BASE + path;
     if (params) url += "?" + new URLSearchParams(params);
+    if (this._searched.has(url)) return this._searched.get(url);
     const data = body !== undefined ? JSON.stringify(body) : undefined;
     let refreshed = false;
     let attempts = 0;
+    let offline = 0;
+    const pause = async (wait, why) => {
+      this.onWait(wait, why);
+      await this._sleep(wait, this.signal);
+    };
     for (;;) {
+      this.signal?.throwIfAborted();
       const headers = { Authorization: `Bearer ${await this.auth.accessToken()}` };
       if (data !== undefined) headers["Content-Type"] = "application/json";
-      const resp = await this._fetch(url, { method, headers, body: data });
+      let resp;
+      try {
+        resp = await fetchText(this._fetch, url, { method, headers, body: data }, { signal: this.signal });
+      } catch (e) {
+        // A write may have got through before the connection dropped, so only reads are repeated.
+        if (!e.offline || method !== "GET" || ++offline > this.maxOfflineRetries) throw e;
+        await pause(2 ** offline, "failed");
+        continue;
+      }
 
       if (resp.status === 401 && !refreshed) {
         await this.auth.refresh();
@@ -69,12 +96,11 @@ export class SpotifyClient {
             `Spotify asked to wait ${wait}s before retrying (limit ${this.maxRetryWait}s). Try again later.`
           );
         }
-        this.onWait(wait);
-        await this._sleep(wait);
+        await pause(wait, resp.status === 429 ? "busy" : "failed");
         continue;
       }
 
-      const text = await resp.text();
+      const { text } = resp;
       if (resp.status >= 400) {
         let msg = text.slice(0, 200);
         try {
@@ -83,7 +109,9 @@ export class SpotifyClient {
         if (resp.status === 403) throw new NotAllowlistedError(notAllowlistedMessage(msg));
         throw new SpotifyError(`${method} ${path} failed (${resp.status}): ${msg}`);
       }
-      return text ? JSON.parse(text) : null;
+      const answer = text ? JSON.parse(text) : null;
+      if (path === "/search") this._searched.set(url, answer);
+      return answer;
     }
   }
 

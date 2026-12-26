@@ -42,9 +42,9 @@ Not affiliated with or endorsed by Spotify.
 
 ## Under the hood
 
-- **OAuth in a popup.** Sign-in opens Spotify in a small window, so the files you loaded stay on the page. The popup hands the authorization code back over a `BroadcastChannel`, checked against a random `state`; a same-tab sign-in is the fallback. Tokens refresh automatically.
+- **OAuth in a popup.** Sign-in opens Spotify in a small window, so the files you loaded stay on the page. The popup hands the authorization code back over a `BroadcastChannel`, checked against a random `state`; a same-tab sign-in is the fallback. Tokens refresh automatically, once however many requests need it.
 - **Zip reading without a library.** Exportify's **Export All** zip is parsed by hand and inflated with the browser's `DecompressionStream`.
-- **A careful API client.** Writes go in batches of 100, `429` responses wait for `Retry-After`, and server errors are retried only for reads, so a write is never applied twice.
+- **A careful API client.** Writes go in batches of 100, `429` responses wait for `Retry-After`, and server errors and dropped connections are retried only for reads, so a write is never applied twice. A request that gets no answer stops after 30 seconds.
 - **Reviewed writes.** Importing is split into a read-only plan (search, match, merge with what's already in the playlist) and a write that applies exactly what the review showed.
 - **Motion with restraint.** Steps slide open, curves draw themselves in, and preview rows glide to their new places when the order changes (a FLIP animation). All of it switches off under `prefers-reduced-motion`.
 
@@ -140,6 +140,7 @@ The page checks that the Client ID looks right (32 characters, 0–9 and a–f) 
 | Spotify's page says **INVALID_CLIENT: Invalid redirect URI** | Your app's Redirect URI doesn't exactly match the page's address. Copy it from the page into the dashboard, save, and sign in again. |
 | Spotify's page says **INVALID_CLIENT: Invalid client** | The Client ID is wrong. Click **Change app** and paste it again from your app's Settings. |
 | The page says **Spotify refused access (403)** | The Spotify account you signed in with isn't on your app's **User Management** list, or the app owner's Premium has lapsed. Add the account, then sign out and in again. The page checks this right after sign-in. |
+| The page says **Your Spotify sign-in has expired** | Spotify ends every sign-in after [6 months](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration). Click **Sign in with Spotify** again. |
 | The page says the Client ID doesn't look right | You pasted something other than the Client ID, such as the client secret or a URL. |
 
 ## Use it
@@ -272,6 +273,8 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.
 - **Failures part-way through**: playlists already created or updated stay as they are. The results name the playlist it stopped in, which may have only some of its tracks. **Write the rest** picks up there and writes exactly what the review showed, without creating a second playlist or adding a track twice. Use it rather than **Import**: songs you'd added in Spotify that the update was keeping go back in last, and a new import can't see the ones that were missing. Closing the page loses that button.
 - **Reading before writing**: the review reads each playlist that will be updated (`GET /playlists/{id}/items`), so preparing it takes a moment for large playlists. If a playlist changes in Spotify between the review and **Write to Spotify**, the write uses what the review showed.
+- **Connection problems**: a read that fails is tried 3 more times, then the page says it couldn't reach Spotify. A write isn't repeated, because it may have got through.
+- **Cancelling**: while the page prepares the review it shows which track it's on, and **Cancel** stops it. Nothing has been written at that point.
 
 ## Development
 
