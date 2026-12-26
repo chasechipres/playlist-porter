@@ -299,6 +299,13 @@ async function showFiles(items) {
     f.searchCount = isSample ? 0 : f.rows.filter((r) => !r.uri && r.name).length;
     f.details = Object.assign(document.createElement("details"), { className: "preview" });
     f.details.append(document.createElement("summary"), Object.assign(document.createElement("div"), { className: "chart" }), document.createElement("ol"));
+    const more = Object.assign(document.createElement("button"), { type: "button", className: "link", hidden: true });
+    more.addEventListener("click", () => {
+      f.showAll = true;
+      f.previewBuilt = false;
+      renderPreview(f);
+    });
+    f.details.append(more);
     f.details.addEventListener("toggle", () => renderPreview(f));
     f.cover = Object.assign(document.createElement("span"), { className: "cover", hidden: true });
     f.cover.append(Object.assign(document.createElement("span"), { className: "initial" }));
@@ -349,7 +356,7 @@ function orderedRows(f) {
 
 /** The collapsible track list. Built only while open. */
 function renderPreview(f) {
-  const [summary, chart, ol] = f.details.children;
+  const [summary, chart, ol, more] = f.details.children;
   summary.textContent =
     `Preview ${plural(f.rows.length, "track")}` +
     (flowOn() ? " in flow order" : "") +
@@ -361,8 +368,11 @@ function renderPreview(f) {
   // Where each track was in the list, so it can glide to its new place (FLIP).
   const before = new Map([...ol.children].map((li) => [li.dataset.row, listTop(ol, li)]));
   chart.replaceChildren(...(flowOn() ? [energyChart(rows)].filter(Boolean) : []));
+  const shown = f.showAll ? rows : rows.slice(0, PREVIEW_ROWS);
+  more.hidden = shown.length === rows.length;
+  more.textContent = `Show all ${plural(rows.length, "track")}`;
   ol.replaceChildren(
-    ...rows.map((r) => {
+    ...shown.map((r) => {
       const li = document.createElement("li");
       li.dataset.row = r.row;
       const hue = flowOn() && r.tempo > 0 ? keyHue(camelot(r.key, r.mode)) : null;
@@ -422,6 +432,8 @@ function swatch({ hue, minor }, tag) {
   return el;
 }
 
+/** Long lists start with the first PREVIEW_ROWS tracks and a button for the rest. */
+const PREVIEW_ROWS = 1000;
 let chartIds = 0;
 
 /** The set's energy as a curve: the line shades from key colour to key colour,
@@ -1014,6 +1026,7 @@ function renderReview() {
   const searched = [];
   let removed = 0;
   let writes = 0;
+  const cutoffs = new Set(); // the dates "since the export" was judged by
   const item = (main, ...details) => {
     const li = document.createElement("li");
     li.append(Object.assign(document.createElement("span"), { className: "what", textContent: main }));
@@ -1025,6 +1038,9 @@ function renderReview() {
   for (const { f, plan } of plans) {
     searched.push(...plan.searched.map((s) => ({ ...s, playlist: nameOf(f) })));
     const skipped = plan.skipped.length ? [`${plural(plan.skipped.length, "row")} can't be imported`, "muted"] : [];
+    const repeats = plan.repeats ? [`${plan.repeats === 1 ? "1 track is" : `${plan.repeats.toLocaleString()} tracks are`} a repeat of one already in the CSV, and imported again`, "muted"] : [];
+    let noted = false; // once per file, on its first playlist
+    const notes = () => (noted ? [] : ((noted = true), [repeats, skipped]));
     if (!plan.parts.length) item(`${f.file.name}: nothing to import`, skipped);
     for (const p of plan.parts) {
       if (p.action === "ambiguous") {
@@ -1033,20 +1049,30 @@ function renderReview() {
       }
       writes++;
       if (p.action === "create") {
-        item(`New playlist “${p.name}”: ${plural(p.uris.length, "track")}`, skipped);
+        item(`New playlist “${p.name}”: ${plural(p.uris.length, "track")}`, ...notes());
         continue;
       }
       removed += p.removed;
+      if (p.kept.length || p.removed) cutoffs.add(f.file.lastModified);
       const localNote = p.removedLocal ? ` (${p.removedLocal} local file${p.removedLocal === 1 ? "" : "s"}, which Spotify's API can't add back)` : "";
       item(
         `Update “${p.name}”: ${plural(p.uris.length, "track")}`,
         [`${p.added} new from the CSV`],
         [p.kept.length ? `${p.kept.length} kept: added in Spotify after the export` : "", "ok"],
         [p.removed ? `${p.removed} removed${localNote}` : "", "bad"],
-        skipped
+        ...notes()
       );
     }
   }
+
+  // "Since the export" goes by each file's date, which editing or copying a file
+  // changes, so show it where it decided anything.
+  const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const [from, to] = [Math.min(...cutoffs), Math.max(...cutoffs)];
+  $("review-cutoff").hidden = updateMode() !== "keep" || !cutoffs.size;
+  $("review-cutoff").textContent =
+    `Songs added in Spotify after ${from === to ? when(from) : `each file's date (${when(from)} to ${when(to)})`} are kept. ` +
+    `That's when the ${from === to ? "file was" : "files were"} last saved: if you edited or copied ${from === to ? "it" : "them"} after exporting, songs added in between count as old.`;
 
   // Name-search matches: the tracks most worth a look.
   const box = $("review-searches");

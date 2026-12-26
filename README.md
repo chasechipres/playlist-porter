@@ -148,12 +148,12 @@ The page has three steps, **Load**, **Check** and **Import**, with a slim progre
 
 1. Open https://chasechipres.github.io/playlist-porter/. To look around first, click **See an example**, then **Continue** and **Run a demo import** to walk through the whole flow without Spotify.
 2. **Load**: export your playlists from Exportify (see [Getting your CSVs](#getting-your-csvs-use-exportify)), then drop the `spotify_playlists.zip` or the CSVs onto the page. No account is needed yet. The page moves on to **Check**.
-3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count (and, once you're signed in, the cover of the playlist it will update). Open **Preview** to see the track order: tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
+3. **Check**: the page shows a summary and lists each file with an editable playlist name and its row count (and, once you're signed in, the cover of the playlist it will update). Open **Preview** to see the track order (the first 1,000, with a button for the rest): tracks without a `Track URI` are tagged **matched by name search**, and local files and unusable rows are tagged as skipped.
    To change the playlists first, open **Rework with Claude** (see [below](#rework-with-claude)).
 4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with the energy curve, key colours, and each track's Camelot key and BPM. Click **Continue**.
 5. **Import**: tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
 6. Click **Import**. The first time, the page asks you to set up your app (see above). Then it opens Spotify's sign-in in a small window, so the files you loaded stay on the page. Once signed in, each file shows which of your playlists it will update.
-7. Check the review. It lists each playlist to be created or updated with how many tracks are new, kept and removed, and every name-search match (`"Song" – Artist → "Song (Remastered)" – Artist`, or **not found**). If any songs will be removed, the button says so: **Write to Spotify and remove 3 songs**. Click **Back** to change something instead.
+7. Check the review. It lists each playlist to be created or updated with how many tracks are new, kept and removed, and every name-search match (`"Song" – Artist → "Song (Remastered)" – Artist`, or **not found**). It also counts tracks the CSV lists more than once, which are imported as often as they're listed. If any songs will be removed, the button says so: **Write to Spotify and remove 3 songs**. Click **Back** to change something instead.
 8. Click **Write to Spotify** and keep the tab open until it finishes. The results show a link to each created or updated playlist, how many tracks it has, and how many songs were kept or removed. If any rows were skipped, a **Download the skipped-rows report** link appears. Step-by-step messages are under **Details**.
 
 If your browser blocks the sign-in window, allow pop-ups for the page, or click **Sign in in this tab instead**. That leaves the page, so you'll need to add your files again afterwards.
@@ -181,7 +181,7 @@ An update makes the playlist the CSV's tracks, in the CSV's order (or flow order
 - **Keep songs added in Spotify after the export** (default): a song you added in Spotify after you exported the CSV stays, after the CSV's tracks, in the order they were in the playlist. Songs added before the export, and not in the CSV, are removed: you took them out when you edited the CSV.
 - **Replace its tracks with exactly the CSV's**: every song not in the CSV is removed.
 
-"After the export" compares each song's **added** date in the playlist with the CSV file's date. For a CSV inside a zip, that's the zip's date, which is when you downloaded the export. It doesn't use Exportify's `Added At` column, because that's the date in the playlist the CSV came from: after re-sorting songs into new mood CSVs, it says nothing about the playlist being updated. If either date is unknown, the song is kept. Local files in the playlist are always removed, because Spotify's API can't add them back; the review counts them separately. The playlist still can't go over 10,000 tracks, so kept songs stop at the cap.
+"After the export" compares each song's **added** date in the playlist with the CSV file's date. For a CSV inside a zip, that's the zip's date, which is when you downloaded the export. Editing, re-saving or copying a CSV can move its date, so the review shows the date it went by whenever it kept or removed songs. It doesn't use Exportify's `Added At` column, because that's the date in the playlist the CSV came from: after re-sorting songs into new mood CSVs, it says nothing about the playlist being updated. If either date is unknown, the song is kept. Local files in the playlist are always removed, because Spotify's API can't add them back; the review counts them separately. The playlist still can't go over 10,000 tracks, so kept songs stop at the cap.
 
 Either way, the review shows how many songs will be removed from each playlist before anything is written, and the **Write to Spotify** button names the number. Tracks are written with `PUT /playlists/{id}/items` for the first 100 and appended in batches of 100.
 
@@ -245,7 +245,7 @@ A CSV needs at least a `Track URI` or a `Track Name` column.
 
 ### Skipped-rows report
 
-The report lists each skipped row:
+The report lists each skipped row. Text in it that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`) has a `'` in front.
 
 ```
 file,row,track_name,artists,uri,reason

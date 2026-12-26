@@ -127,7 +127,9 @@ export async function planCsv(
       parts.push({ name: match.playlist.name, action: "update", playlist: match.playlist, before: current.length, ...merged });
     }
   }
-  return { fileName, flow, searched, skipped, parts };
+  // Tracks the CSV lists more than once. They're all imported, as the CSV says.
+  const repeats = uris.length - new Set(uris).size;
+  return { fileName, flow, searched, skipped, parts, repeats };
 }
 
 /** Write a plan to Spotify. New playlists are added to `owned`; a second plan
@@ -188,7 +190,9 @@ export async function importCsv(fileName, text, client, options = {}) {
 export const REPORT_FIELDS = ["file", "row", "track_name", "artists", "uri", "reason"];
 
 function csvField(v) {
-  const s = String(v ?? "");
+  let s = String(v ?? "");
+  // A spreadsheet would run a cell that starts like this as a formula.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
