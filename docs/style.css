@@ -308,6 +308,9 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .searches summary { cursor: pointer; font-weight: 600; }
 .searches ol { margin: 8px 0 0; padding-left: 24px; max-height: 260px; overflow-y: auto; }
 .searches .muted { color: var(--muted); }
+.searches li { margin: 4px 0; }
+.searches button { white-space: normal; text-align: left; } /* it may hold an error */
+.searches select { max-width: 100%; padding: 4px 8px; }
 .results-list a { font-weight: 600; }
 .report { display: inline-block; margin: 6px 0; font-weight: 600; font-size: var(--fs-small); }
 .log-box { margin-top: 16px; font-size: var(--fs-small); }

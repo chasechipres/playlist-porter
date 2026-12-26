@@ -31,7 +31,7 @@ Not affiliated with or endorsed by Spotify.
 - **Bring your own Spotify app.** Sign-in uses OAuth Authorization Code with PKCE, so there's no client secret to paste or leak. The page walks you through the two-minute setup.
 - **Flow order.** Re-sequences a playlist like a DJ set: each next track is in a compatible key on the Camelot wheel and within about 6% BPM, while Spotify's Energy values shape a build, a peak and a cool-down. The preview draws the curve, with each track coloured by its key.
 - **Rework with Claude, without editing CSVs.** Say "split this by mood" or "45 minutes for the gym", paste the copied list into a page that runs inside Claude, and one button brings the new playlists back. An ordinary Claude chat works too. Claude answers with track numbers and the page rebuilds the playlists from your own rows, so it can't add a song or change a link.
-- **Nothing changes until you confirm.** A review lists every playlist to create or update, every name-search match, and every song that would be removed. Updating an existing playlist keeps songs you added in Spotify after the export, unless you choose to replace it exactly.
+- **Nothing changes until you confirm.** A review lists every playlist to create or update, every name-search match, and every song that would be removed. A wrong match can be swapped for another track or left out. Updating an existing playlist keeps songs you added in Spotify after the export, unless you choose to replace it exactly.
 - **Small and dependency-free.** Plain HTML, CSS and ES modules, no build step, a `node:test` suite that never calls Spotify, and CI on every pull request.
 
 <p align="center"><img src="media/check-dark.png" width="680" alt="Step 2, Check, with the example loaded: a summary line, the Flow order option with its starting track, and the playlist's preview drawn as an energy curve with key-coloured dots."></p>
@@ -50,7 +50,7 @@ Not affiliated with or endorsed by Spotify.
 
 ## What's tested, and what isn't
 
-- **Automated:** the AI step (the copied table, reading answers, rules, made-up or altered tracks, rebuilt CSVs through the importer's own parser, links, and 10,000 tracks in 30 playlists), CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
+- **Automated:** the AI step (the copied table, reading answers, rules, made-up or altered tracks, rebuilt CSVs through the importer's own parser, links, and 10,000 tracks in 30 playlists), CSV parsing, zip reading, PKCE and token refresh, the API client's retries and search matching, planning and writing (create, update, keep or replace, splitting at 10,000, changing or leaving out name matches), flow ordering, playlist naming and the chart helpers. The tests use fakes for `fetch` and Spotify and never touch the network. CI runs them on every pull request and on `main`.
 - **Checked by hand:** the live page in desktop and phone-width browsers, both themes, and the example's preview. On desktop, the AI step too: copying, a pasted answer, and links back with the bundled examples.
 - **Not yet tried by hand:** live answers from Claude, and the Claude page from an account other than its owner's. Its tests use written answers.
 - **Not yet verified against real Spotify:** the popup sign-in hand-off hasn't been tried end to end with a real Spotify account since it was added. Writing playlists relies on the same API client the tests cover, but a real import also depends on Spotify's live rules for development-mode apps. If the popup misbehaves, **Sign in in this tab instead** works around it; please [open an issue](https://github.com/chasechipres/playlist-porter/issues) with what you saw.
@@ -83,16 +83,16 @@ These columns let you re-sort a library by mood, not just by artist. For example
 - **Updates instead of duplicating**: if you already own a playlist with a matching name (underscores and spaces count as the same), it's updated rather than duplicated. A new playlist is created only when no name matches.
 - **Safe updates**: by default, songs you added to that playlist in Spotify after the export are kept, after the CSV's tracks. You can choose to replace its tracks with exactly the CSV's instead. See [Updating existing playlists](#updating-existing-playlists).
 - **Rework with Claude** (optional): split, sort, trim or regroup the loaded playlists by asking in plain words (see [Rework with Claude](#rework-with-claude)).
-- **Preview and review before writing**: open any file's preview to see its track order, with tracks that will be matched by name search marked. Clicking **Import** first shows a review of every playlist to be created or updated, the name-search matches, and any songs that will be removed. Nothing changes in Spotify until you click **Write to Spotify**.
+- **Preview and review before writing**: open any file's preview to see its track order, with tracks that will be matched by name search marked. Clicking **Import** first shows a review of every playlist to be created or updated, the name-search matches (each can be [changed or left out](#check-the-name-matches)), and any songs that will be removed. Nothing changes in Spotify until you click **Write to Spotify**.
 - **Results screen**: a link to each created or updated playlist, with track counts, and the skipped-rows report.
 - New playlists are **private** by default, with a checkbox to make them public.
 - Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by ISRC (the code that identifies a recording) when the row has one, then by track name and artist.
 - Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)). The preview draws the set's energy as a small curve and colours each track by its key, so the ordering shows at a glance.
 - **See an example**: a bundled demo playlist (`docs/sample/Sunset_Drive.csv`, made-up tracks with tempo, key, mode and energy) loads in flow order, so you can see the preview before going to Exportify.
-- **Demo import**: with the example loaded, **Import** becomes **Run a demo import**. It runs the real import code against a pretend Spotify inside the page (`docs/js/demo.js`): the review, **Finish the demo**, and a results screen. Nothing is sent to Spotify and no account is needed. Each made-up track "matches" itself by name search, so the review shows what name matching looks like, and running it twice shows an update instead of a new playlist.
+- **Demo import**: with the example loaded, **Import** becomes **Run a demo import**. It runs the real import code against a pretend Spotify inside the page (`docs/js/demo.js`): the review, **Finish the demo**, and a results screen. Nothing is sent to Spotify and no account is needed. Each made-up track "matches" itself by name search, with a live take and a cover beside it, so the review shows what name matching looks like and you can try changing one, and running it twice shows an update instead of a new playlist.
 - Adds tracks in batches of 100 and retries on rate limits (`429` + `Retry-After`).
 - Splits playlists over Spotify's 10,000-track cap into `Name (Part 1 of N)`, `Name (Part 2 of N)`, ….
-- Skips `spotify:local:` files, unrecognised URIs and rows with no search match, and offers a downloadable report listing them.
+- Skips `spotify:local:` files, unrecognised URIs, rows with no search match and songs you left out in the review, and offers a downloadable report listing them.
 - Plain HTML, CSS and JavaScript. No build step, no dependencies, no tracking.
 
 ## Look and feel
@@ -154,12 +154,21 @@ The page has three steps, **Load**, **Check** and **Import**, with a slim progre
 4. Tick **Flow order** to sequence tracks like a DJ set. The start-track picker for each playlist appears right under it, and previews switch to the flow order, with the energy curve, key colours, and each track's Camelot key and BPM. Click **Continue**.
 5. **Import**: tick **Make new playlists public** if you want that, and choose what happens to playlists you already have: **keep songs added in Spotify after the export** (the default) or **replace its tracks with exactly the CSV's**.
 6. Click **Import**. The first time, the page asks you to set up your app (see above). Then it opens Spotify's sign-in in a small window, so the files you loaded stay on the page. Once signed in, each file shows which of your playlists it will update.
-7. Check the review. It lists each playlist to be created or updated with how many tracks are new, kept and removed, and every name-search match (`"Song" – Artist → "Song (Remastered)" – Artist`, or **not found**). It also counts tracks the CSV lists more than once, which are imported as often as they're listed. If any songs will be removed, the button says so: **Write to Spotify and remove 3 songs**. Click **Back** to change something instead.
+7. Check the review. It lists each playlist to be created or updated with how many tracks are new, kept and removed, and every name-search match (`"Song" – Artist → "Song (Remastered)" – Artist`, or **not found**), which you can [change or leave out](#check-the-name-matches). It also counts tracks the CSV lists more than once, which are imported as often as they're listed. If any songs will be removed, the button says so: **Write to Spotify and remove 3 songs**. Click **Back** to change something instead.
 8. Click **Write to Spotify** and keep the tab open until it finishes. The results show a link to each created or updated playlist, how many tracks it has, and how many songs were kept or removed. If any rows were skipped, a **Download the skipped-rows report** link appears. Step-by-step messages are under **Details**.
 
 If your browser blocks the sign-in window, allow pop-ups for the page, or click **Sign in in this tab instead**. That leaves the page, so you'll need to add your files again afterwards.
 
 The page asks for the `playlist-modify-private` and `playlist-modify-public` permissions, plus `playlist-read-private` so it can find playlists you already have. If you signed in before that permission was added, the page asks you to sign in again. Your Client ID and sign-in token are kept in this browser's local storage. **Sign out** deletes the token. **Change app** deletes both.
+
+### Check the name matches
+
+A row without a Spotify link is looked up by name, and the review lists what was found: songs that weren't found first, then ones where only a different version was, then the rest.
+
+- **Do nothing** and a match is imported as shown. A song that wasn't found is left out.
+- **Change** (or **Choose**, when nothing was found) turns the match into a list of what Spotify's search offers for that song, with albums. Pick another track, or **Leave this song out**.
+
+Each choice updates the review straight away, including how many songs will be added and removed, and nothing is written until you click **Write to Spotify**. The list is only fetched when you open it, so a file with hundreds of matches takes no longer to prepare. Your choices are kept if you click **Back** and import again; loading other files, or Claude's version of them, starts over. Songs you leave out are in the skipped-rows report as `left out in the review`.
 
 ### Updating existing playlists
 
@@ -258,6 +267,7 @@ The report lists each skipped row. Text in it that a spreadsheet would run as a 
 file,row,track_name,artists,uri,reason
 Road Trip.csv,14,My Demo,Me,spotify:local:Me::My Demo:201,local file (not on Spotify)
 Road Trip.csv,30,Rare B-Side,Some Band,,no search match
+Road Trip.csv,41,Night Drive,Some Band,,left out in the review
 ```
 
 `row` is the spreadsheet row number, with the header as row 1 and blank rows counted.
@@ -267,7 +277,7 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **10,000 tracks per playlist** (Spotify's cap): larger CSVs become multiple playlists.
 - **100 tracks per request**: tracks are added in batches of 100, in order.
 - **Rate limits**: on a `429` the page waits for the `Retry-After` time and retries, up to 8 times per request. If Spotify asks for a wait longer than 10 minutes, it stops with an error instead of hanging.
-- **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result has the same title and shares an artist with the CSV, ignoring case, accents, punctuation and guest credits. That avoids wrong matches but can miss some songs, which then appear in the report. When Spotify only has another version, such as a live take, it's used and marked **a different version** in the review. Remasters count as the same version.
+- **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result has the same title and shares an artist with the CSV, ignoring case, accents, punctuation and guest credits. That avoids wrong matches but can miss some songs, which you can choose by hand in the review; the ones left out appear in the report. When Spotify only has another version, such as a live take, it's used and marked **a different version** in the review. Remasters count as the same version.
 - **Podcast episodes** need a `Track URI` or link. Exportify writes one for each, but a row without it is only looked up among songs.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
 - **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.

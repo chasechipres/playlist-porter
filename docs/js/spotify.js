@@ -143,35 +143,39 @@ export class SpotifyClient {
     }
   }
 
+  async _search(q) {
+    const result = await this.request("GET", "/search", { params: { q, type: "track", limit: SEARCH_LIMIT } });
+    return (result?.tracks?.items ?? []).filter((t) => t?.uri);
+  }
+
   /** Best-effort match for a row without a Spotify link: by ISRC, the code that
    *  identifies a recording, when the row has one, then by name and artist.
-   *  Returns {uri, name, artists} or null, with a `note` when the match is a
-   *  different version. */
-  async searchTrack({ name, artists, firstArtist, album, isrc }) {
-    const found = (hit, note = "") => {
-      const names = (hit.artists ?? []).map((a) => a?.name).filter(Boolean);
-      return { uri: hit.uri, name: hit.name ?? "", artists: names.join(", "), ...(note && { note }) };
-    };
-    const code = String(isrc ?? "").replace(/[\s-]/g, "").toUpperCase();
-    if (/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(code)) {
-      const result = await this.request("GET", "/search", { params: { q: `isrc:${code}`, type: "track", limit: SEARCH_LIMIT } });
-      const exact = (result?.tracks?.items ?? []).filter((t) => t?.uri && t.external_ids?.isrc?.toUpperCase() === code);
+   *  Returns {uri, name, artists, album} or null, with a `note` when the match
+   *  is a different version. */
+  async searchTrack(row) {
+    const { name, artists, album } = row;
+    const code = isrcOf(row);
+    if (code) {
+      const exact = (await this._search(`isrc:${code}`)).filter((t) => t.external_ids?.isrc?.toUpperCase() === code);
       // One recording can be on several releases: prefer the row's album.
       if (exact.length) return found(exact.find((t) => album && plain(t.album?.name) === plain(album)) ?? exact[0]);
     }
-    if (!name) return null;
-    const clean = (s) => s.replace(/"/g, "");
-    const queries = firstArtist
-      ? [`track:"${clean(name)}" artist:"${clean(firstArtist)}"`, `${name} ${firstArtist}`]
-      : [`track:"${clean(name)}"`];
     let other = null; // the right song, but another version of it
-    for (const q of queries) {
-      const result = await this.request("GET", "/search", { params: { q, type: "track", limit: SEARCH_LIMIT } });
-      const hit = pickTrack(result?.tracks?.items ?? [], name, artists, album);
+    for (const q of nameQueries(row)) {
+      const hit = pickTrack(await this._search(q), name, artists, album);
       if (hit && !hit.otherVersion) return found(hit);
       other ??= hit;
     }
-    return other && found(other, "a different version");
+    return other && { ...found(other), note: "a different version" };
+  }
+
+  /** Everything the same searches offer for a row, in Spotify's order, for the
+   *  user to choose from: [{uri, name, artists, album}]. */
+  async trackChoices(row) {
+    const code = isrcOf(row);
+    const out = [];
+    for (const q of [...(code ? [`isrc:${code}`] : []), ...nameQueries(row)]) out.push(...(await this._search(q)).map(found));
+    return out;
   }
 
   /** A playlist's items as {uri, addedAt (ms or null), local}, in order. */
@@ -190,6 +194,26 @@ export class SpotifyClient {
       offset += items.length;
     }
   }
+}
+
+/** A search result as the review shows it. */
+function found({ uri, name, artists, album, explicit }) {
+  const names = (artists ?? []).map((a) => a?.name).filter(Boolean);
+  return { uri, name: name ?? "", artists: names.join(", "), album: album?.name ?? "", ...(explicit && { explicit }) };
+}
+
+/** The row's ISRC in Spotify's spelling, or "" when it has none that's valid. */
+function isrcOf({ isrc }) {
+  const code = String(isrc ?? "").replace(/[\s-]/g, "").toUpperCase();
+  return /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(code) ? code : "";
+}
+
+/** The searches for a row by name, strictest first. */
+function nameQueries({ name, firstArtist }) {
+  if (!name) return [];
+  const clean = (s) => s.replace(/"/g, "");
+  if (!firstArtist) return [`track:"${clean(name)}"`];
+  return [`track:"${clean(name)}" artist:"${clean(firstArtist)}"`, `${name} ${firstArtist}`];
 }
 
 /** Lower case, without accents or punctuation, for comparing titles and names. */

@@ -88,9 +88,17 @@ export class DemoSpotify {
   }
 
   /** Every track "matches" itself, so the review shows how name matching reads. */
-  async searchTrack({ name, firstArtist }) {
+  async searchTrack({ name, firstArtist = "", album = "" }) {
     await this._pause("searchTrack");
     if (!name) return null;
-    return { uri: demoUri(name, firstArtist ?? ""), name, artists: firstArtist ?? "" };
+    return { uri: demoUri(name, firstArtist), name, artists: firstArtist, album };
+  }
+
+  /** The match again, a live take and a cover, so the picker has something to pick. */
+  async trackChoices(row) {
+    const match = await this.searchTrack(row);
+    if (!match) return [];
+    const made = (name, artists, album) => ({ uri: demoUri(name, artists), name, artists, album });
+    return [match, made(`${match.name} (Live)`, match.artists, "Live at the Demo"), made(match.name, "The Pretenders-to-Be", "Covers")];
   }
 }

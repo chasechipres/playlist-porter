@@ -134,7 +134,7 @@ const track = (u, name, artists, album = "") => ({ uri: u, name, artists: artist
 
 test("search uses field filters and limit 10", async () => {
   const { client, fetch } = make([[200, { tracks: { items: [track(uri(1), "Song", ["Band"])] } }]]);
-  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(1), name: "Song", artists: "Band" });
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(1), name: "Song", artists: "Band", album: "" });
   const url = new URL(fetch.calls[0].url);
   assert.equal(url.searchParams.get("q"), 'track:"Song" artist:"Band"');
   assert.equal(url.searchParams.get("limit"), "10");
@@ -146,7 +146,7 @@ test("search falls back to a plain query", async () => {
     [200, { tracks: { items: [] } }],
     [200, { tracks: { items: [track(uri(2), "Song", ["Band"])] } }],
   ]);
-  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(2), name: "Song", artists: "Band" });
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(2), name: "Song", artists: "Band", album: "" });
   assert.equal(new URL(fetch.calls[1].url).searchParams.get("q"), "Song Band");
 });
 
@@ -198,6 +198,7 @@ test("search returns the matched track's name and artists, for the review", asyn
     uri: uri(3),
     name: "Song (Live)",
     artists: "Band, Guest",
+    album: "",
   });
 });
 
@@ -256,7 +257,7 @@ test("a live hit doesn't stop the plain query from finding the right version", a
     [200, { tracks: { items: [track(uri(1), "Song - Live", ["Band"])] } }],
     [200, { tracks: { items: [track(uri(2), "Song", ["Band"])] } }],
   ]);
-  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(2), name: "Song", artists: "Band" });
+  assert.deepEqual(await client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" }), { uri: uri(2), name: "Song", artists: "Band", album: "" });
   const only = make([[200, { tracks: { items: [track(uri(1), "Song - Live", ["Band"])] } }], [200, { tracks: { items: [] } }]]);
   assert.equal((await only.client.searchTrack({ name: "Song", artists: "Band", firstArtist: "Band", album: "" })).note, "a different version");
 });
@@ -283,4 +284,19 @@ test("an ISRC that isn't found falls back to the name, and a malformed one isn't
   const b = make([[200, hit]]);
   await b.client.searchTrack({ ...row, isrc: "USX" });
   assert.match(new URL(b.fetch.calls[0].url).searchParams.get("q"), /^track:/);
+});
+
+test("the choices for a row are everything its searches offer, without searching twice", async () => {
+  const { client, fetch } = make([
+    [200, { tracks: { items: [track(uri(1), "Other", ["Band"], "One"), null] } }],
+    [200, { tracks: { items: [{ ...track(uri(2), "Sing", ["Bond"], "Two"), explicit: true }] } }],
+  ]);
+  const row = { name: "Song", artists: "Band", firstArtist: "Band", album: "" };
+  assert.equal(await client.searchTrack(row), null);
+  assert.deepEqual(await client.trackChoices(row), [
+    { uri: uri(1), name: "Other", artists: "Band", album: "One" },
+    { uri: uri(2), name: "Sing", artists: "Bond", album: "Two", explicit: true },
+  ]);
+  assert.equal(fetch.calls.length, 2);
+  assert.deepEqual(await client.trackChoices({ name: "", isrc: "" }), []);
 });
