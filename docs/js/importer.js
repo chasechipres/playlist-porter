@@ -15,7 +15,7 @@ const URI_RE = /^spotify:(track|episode):[A-Za-z0-9]{22}$/;
 
 /** URIs in row order, every row that could not be imported, and the rows that
  *  had no URI and were looked up by name: {row, match} where match is the
- *  search result ({uri, name, artists}) or null. */
+ *  search result ({uri, name, artists, note?}) or null. */
 export async function resolve(rows, client, source, onProgress = () => {}) {
   const uris = [];
   const skipped = [];
@@ -29,7 +29,7 @@ export async function resolve(rows, client, source, onProgress = () => {}) {
     } else if (r.uri) {
       if (URI_RE.test(r.uri)) uris.push(r.uri);
       else skip(r, "unrecognised URI");
-    } else if (!r.name) {
+    } else if (!r.name && !r.isrc) {
       skip(r, "no URI and no track name");
     } else {
       const found = await client.searchTrack({ ...r, firstArtist: firstArtist(r.artists) });

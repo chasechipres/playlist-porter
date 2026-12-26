@@ -10,6 +10,8 @@ export const TEMPO_COLUMN = "Tempo";
 export const KEY_COLUMN = "Key";
 export const MODE_COLUMN = "Mode";
 export const ENERGY_COLUMN = "Energy";
+// The code that identifies a recording, for rows without a Track URI.
+export const ISRC_COLUMN = "ISRC";
 
 export class CsvFormatError extends Error {}
 
@@ -69,7 +71,7 @@ function num(s) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Rows as {row, uri, name, artists, album, tempo, key, mode, energy}; `row` is
+/** Rows as {row, uri, name, artists, album, tempo, key, mode, energy, isrc}; `row` is
  *  the spreadsheet row number (header is row 1). tempo/key/mode/energy are
  *  numbers or null. */
 export function readRows(text, fileName = "CSV") {
@@ -92,5 +94,6 @@ export function readRows(text, fileName = "CSV") {
     key: num(get(rec, col(KEY_COLUMN))),
     mode: num(get(rec, col(MODE_COLUMN))),
     energy: num(get(rec, col(ENERGY_COLUMN))),
+    isrc: get(rec, col(ISRC_COLUMN)),
   }));
 }

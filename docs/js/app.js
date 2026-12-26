@@ -296,7 +296,7 @@ async function showFiles(items) {
     f.nameInput.addEventListener("input", changed);
     f.target = Object.assign(document.createElement("div"), { className: "target" });
     // The example has no Spotify links on purpose: it's never imported.
-    f.searchCount = isSample ? 0 : f.rows.filter((r) => !r.uri && r.name).length;
+    f.searchCount = isSample ? 0 : f.rows.filter((r) => !r.uri && (r.name || r.isrc)).length;
     f.details = Object.assign(document.createElement("details"), { className: "preview" });
     f.details.append(document.createElement("summary"), Object.assign(document.createElement("div"), { className: "chart" }), document.createElement("ol"));
     f.details.addEventListener("toggle", () => renderPreview(f));
@@ -374,7 +374,7 @@ function renderPreview(f) {
       if (flowOn() && code && r.tempo > 0) tag(`${code} · ${Math.round(r.tempo)} BPM`);
       if (isSample) return li; // never imported, so no import tags
       if (r.uri.startsWith("spotify:local:")) tag("local file: skipped", "bad");
-      else if (!r.uri && r.name) tag("matched by name search", "search");
+      else if (!r.uri && (r.name || r.isrc)) tag("matched by name search", "search");
       else if (!r.uri) tag("no URI or name: skipped", "bad");
       return li;
     })
@@ -1063,9 +1063,10 @@ function renderReview() {
     const ol = document.createElement("ol");
     for (const s of searched) {
       const li = document.createElement("li");
-      const from = `“${s.row.name}”${s.row.artists ? ` – ${firstArtist(s.row.artists)}` : ""}`;
+      const from = `“${s.row.name || s.row.isrc}”${s.row.artists ? ` – ${firstArtist(s.row.artists)}` : ""}`;
       const to = s.match ? `“${s.match.name}” – ${s.match.artists}` : "not found, skipped";
       li.append(`${from} → `, Object.assign(document.createElement("span"), { className: s.match ? "" : "bad", textContent: to }));
+      if (s.match?.note) li.append(Object.assign(document.createElement("span"), { className: "bad", textContent: ` (${s.match.note})` }));
       if (plans.length > 1) li.append(Object.assign(document.createElement("span"), { className: "detail muted", textContent: ` (${s.playlist})` }));
       ol.append(li);
     }

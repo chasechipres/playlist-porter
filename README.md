@@ -86,7 +86,7 @@ These columns let you re-sort a library by mood, not just by artist. For example
 - **Preview and review before writing**: open any file's preview to see its track order, with tracks that will be matched by name search marked. Clicking **Import** first shows a review of every playlist to be created or updated, the name-search matches, and any songs that will be removed. Nothing changes in Spotify until you click **Write to Spotify**.
 - **Results screen**: a link to each created or updated playlist, with track counts, and the skipped-rows report.
 - New playlists are **private** by default, with a checkbox to make them public.
-- Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by track name and artist.
+- Uses the `Track URI` column when present. If a row has no URI, it searches Spotify by ISRC (the code that identifies a recording) when the row has one, then by track name and artist.
 - Keeps the CSV's row order, or optionally sequences it as a DJ-style set (see [Flow order](#flow-order)). The preview draws the set's energy as a small curve and colours each track by its key, so the ordering shows at a glance.
 - **See an example**: a bundled demo playlist (`docs/sample/Sunset_Drive.csv`, made-up tracks with tempo, key, mode and energy) loads in flow order, so you can see the preview before going to Exportify.
 - **Demo import**: with the example loaded, **Import** becomes **Run a demo import**. It runs the real import code against a pretend Spotify inside the page (`docs/js/demo.js`): the review, **Finish the demo**, and a results screen. Nothing is sent to Spotify and no account is needed. Each made-up track "matches" itself by name search, so the review shows what name matching looks like, and running it twice shows an update instead of a new playlist.
@@ -237,8 +237,9 @@ These are the columns Exportify writes. Other columns are ignored.
 | --- | --- |
 | `Track URI` | Added as-is when it's a `spotify:track:` or `spotify:episode:` URI |
 | `Track Name` | Search fallback when there's no URI |
-| `Artist Name(s)` (or older `Artist Name`) | Search fallback; a match must share an artist. Exportify separates multiple artists with `;` |
+| `Artist Name(s)` (or older `Artist Name`) | Search fallback; a match must have the same title and share an artist. Exportify separates multiple artists with `;` |
 | `Album Name` | Picks between equally good search matches |
+| `ISRC` | Finds the exact recording when there's no URI, before the search by name |
 | `Key`, `Mode`, `Tempo`, `Energy` | [Flow order](#flow-order) only |
 
 A CSV needs at least a `Track URI` or a `Track Name` column.
@@ -260,7 +261,8 @@ Road Trip.csv,30,Rare B-Side,Some Band,,no search match
 - **10,000 tracks per playlist** (Spotify's cap): larger CSVs become multiple playlists.
 - **100 tracks per request**: tracks are added in batches of 100, in order.
 - **Rate limits**: on a `429` the page waits for the `Retry-After` time and retries, up to 8 times per request. If Spotify asks for a wait longer than 10 minutes, it stops with an error instead of hanging.
-- **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result shares an artist with the CSV, which avoids wrong matches but can miss some songs. Missed rows appear in the report.
+- **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result has the same title and shares an artist with the CSV, ignoring case, accents, punctuation and guest credits. That avoids wrong matches but can miss some songs, which then appear in the report. When Spotify only has another version, such as a live take, it's used and marked **a different version** in the review. Remasters count as the same version.
+- **Podcast episodes** need a `Track URI` or link. Exportify writes one for each, but a row without it is only looked up among songs.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
 - **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.
 - **Failures part-way through**: playlists already created or updated stay as they are. An update that stops mid-way can leave a playlist with only some of its tracks; re-running the import writes them again, without creating duplicates.
