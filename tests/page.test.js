@@ -32,3 +32,7 @@ test("every element the page's code looks up is in the page", async () => {
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
   for (const [, id] of app.matchAll(/\$\("([^"]+)"\)/g)) assert.ok(ids.has(id), id);
 });
+
+test("Cancel comes before the progress text, so the text can't push it away from the pointer", () => {
+  assert.ok(html.indexOf('id="stop-checking"') < html.indexOf('id="progress"'));
+});

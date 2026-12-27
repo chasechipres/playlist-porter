@@ -34,6 +34,12 @@ test("reads Exportify columns", () => {
   assert.equal(firstArtist(row.artists), "Tyler, The Creator");
 });
 
+test("a CSV with headings but no tracks is an error that says so", () => {
+  for (const text of [csv([]), "Track URI,Track Name", "Track Name\r\n\r\n"]) {
+    assert.throws(() => readRows(text, "Empty.csv"), (e) => e instanceof CsvFormatError && /^Empty\.csv: .*no tracks/.test(e.message));
+  }
+});
+
 test("first artist falls back to comma separator for old exports", () => {
   assert.equal(firstArtist("A,B"), "A");
   assert.equal(firstArtist(""), "");

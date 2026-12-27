@@ -59,10 +59,12 @@ export function saveClientId(storage, id) {
   storage.setItem(CLIENT_ID_KEY, String(id).trim());
 }
 
-/** "Change app": forget the saved Client ID and its sign-in token. */
+/** "Change app": forget the saved Client ID and its sign-in token. Returns a
+ *  function that puts them back. */
 export function forgetApp(storage) {
-  storage.removeItem(CLIENT_ID_KEY);
-  storage.removeItem(TOKEN_KEY);
+  const saved = [CLIENT_ID_KEY, TOKEN_KEY].map((key) => [key, storage.getItem(key)]).filter(([, value]) => value !== null);
+  for (const [key] of saved) storage.removeItem(key);
+  return () => saved.forEach(([key, value]) => storage.setItem(key, value));
 }
 
 function base64url(bytes) {

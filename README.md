@@ -131,7 +131,7 @@ The first time you click **Import**, the page shows these steps in short form, w
 5. Open **User Management** and add the name and Spotify account email of everyone who will sign in, **including yourself**: even the owner may need to be listed (5 people max).
 6. Paste the Client ID into the page and click **Use this app**.
 
-The page checks that the Client ID looks right (32 characters, 0–9 and a–f) before saving it, and keeps it in this browser's local storage. **Sign in with Spotify** stays disabled until a valid ID is saved. To switch to a different app, click **Change app**. That forgets the saved ID and signs you out.
+The page checks that the Client ID looks right (32 characters, 0–9 and a–f) before saving it, and keeps it in this browser's local storage. **Sign in with Spotify** stays disabled until a valid ID is saved. To switch to a different app, click **Change app**. That forgets the saved ID and signs you out. If you change your mind, click **Cancel** in the form, or press Escape, to put both back.
 
 ### If sign-in goes wrong
 
@@ -279,6 +279,8 @@ Road Trip.csv,41,Night Drive,Some Band,,left out in the review
 - **Rate limits**: on a `429` the page waits for the `Retry-After` time and retries, up to 8 times per request. If Spotify asks for a wait longer than 10 minutes, it stops with an error instead of hanging.
 - **Search** returns at most 10 results per query under the 2026 API rules. A row matches only if the result has the same title and shares an artist with the CSV, ignoring case, accents, punctuation and guest credits. That avoids wrong matches but can miss some songs, which you can choose by hand in the review; the ones left out appear in the report. When Spotify only has another version, such as a live take, it's used and marked **a different version** in the review. Remasters count as the same version.
 - **Podcast episodes** need a `Track URI` or link. Exportify writes one for each, but a row without it is only looked up among songs.
+- **Empty CSVs**: a CSV with column headings but no tracks isn't loaded, and the page names it.
+- **Repeated tracks**: a track the CSV lists more than once is imported each time, and the review says how many repeats there are.
 - **Folders**: only CSVs directly inside the chosen folder are used, not ones in subfolders.
 - **Zips**: every CSV inside is used. The reader handles ordinary zips (stored or deflated, like Exportify's and your operating system's), but not encrypted or over-4 GB (Zip64) ones.
 - **Failures part-way through**: playlists already created or updated stay as they are. The results name the playlist it stopped in, which may have only some of its tracks. **Write the rest** picks up there and writes exactly what the review showed, without creating a second playlist or adding a track twice. Use it rather than **Import**: songs you'd added in Spotify that the update was keeping go back in last, and a new import can't see the ones that were missing. Closing the page loses that button.
