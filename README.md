@@ -131,7 +131,7 @@ The first time you click **Import**, the page shows these steps in short form, w
 5. Open **User Management** and add the name and Spotify account email of everyone who will sign in, **including yourself**: even the owner may need to be listed (5 people max).
 6. Paste the Client ID into the page and click **Use this app**.
 
-The page checks that the Client ID looks right (32 characters, 0–9 and a–f) before saving it, and keeps it in this browser's local storage. **Sign in with Spotify** stays disabled until a valid ID is saved. To switch to a different app, click **Change app**. That forgets the saved ID and signs you out. If you change your mind, press Escape in the form to put both back.
+The page checks that the Client ID looks right (32 characters, 0–9 and a–f) before saving it, and keeps it in this browser's local storage. **Sign in with Spotify** stays disabled until a valid ID is saved. To switch to a different app, click **Change app**. That forgets the saved ID and signs you out. If you change your mind, click **Cancel** in the form, or press Escape, to put both back.
 
 ### If sign-in goes wrong
 

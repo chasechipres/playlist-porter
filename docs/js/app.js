@@ -135,6 +135,7 @@ function render() {
   // Spotify connection: shown once an app is set up, or when Import needs one.
   $("connect").hidden = isSample || !(a || setupWanted);
   $("setup").hidden = !!a;
+  $("cancel-change-app").hidden = !keepApp; // a first setup has nothing to go back to
   $("connected").hidden = !a;
   $("auth-status").textContent = pendingAuth
     ? popupClosed ? "The Spotify window was closed. Sign in again to continue." : "Finish signing in in the Spotify window…"
@@ -1019,7 +1020,7 @@ function changeApp() {
   $("client-id").select();
 }
 
-/** Escape in the form that Change app opened: go back to the app as it was. */
+/** Cancel or Escape in the form that Change app opened: go back to the app as it was. */
 function cancelChangeApp() {
   if (!keepApp) return;
   keepApp();
@@ -1376,6 +1377,7 @@ $("setup").addEventListener("keydown", (e) => {
 });
 $("save-client-id").addEventListener("click", useTypedClientId);
 $("change-app").addEventListener("click", changeApp);
+$("cancel-change-app").addEventListener("click", cancelChangeApp);
 $("sign-in").addEventListener("click", signIn);
 $("sign-in-here").addEventListener("click", signInHere);
 $("sign-out").addEventListener("click", () => {
