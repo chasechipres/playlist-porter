@@ -141,15 +141,18 @@ test("a malformed stored Client ID is ignored", () => {
   assert.equal(loadClientId(storage), "");
 });
 
-test("Change app forgets the Client ID and its token", () => {
+test("Change app forgets the Client ID and its token, and can put them back", () => {
   const storage = memoryStorage();
   saveClientId(storage, ID);
   const auth = new Auth({ clientId: ID, redirectUri: "https://r/", storage, fetch: fakeFetch([]) });
   auth._store({ access_token: "a", refresh_token: "r", expires_in: 3600 });
   assert.equal(auth.isSignedIn(), true);
-  forgetApp(storage);
+  const putBack = forgetApp(storage);
   assert.equal(loadClientId(storage), "");
   assert.equal(auth.isSignedIn(), false);
+  putBack();
+  assert.equal(loadClientId(storage), ID);
+  assert.equal(auth.isSignedIn(), true);
 });
 
 test("a wrong Redirect URI gets a plain explanation naming the exact URI", async () => {

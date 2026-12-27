@@ -153,8 +153,9 @@
         </fieldset>
         <div class="row">
           <button type="button" id="import" disabled>Import</button>
-          <span id="progress" class="status" aria-live="polite"></span>
+          <!-- Before the progress text, whose changing length would move it away from the pointer. -->
           <button type="button" id="stop-checking" class="link" hidden>Cancel</button>
+          <span id="progress" class="status" aria-live="polite"></span>
         </div>
         <p class="hint" id="import-hint"></p>
 

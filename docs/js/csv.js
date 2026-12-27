@@ -133,9 +133,10 @@ function num(s) {
 
 /** Rows as {row, uri, name, artists, album, tempo, key, mode, energy, isrc}; `row` is
  *  the spreadsheet row number (header is row 1). tempo/key/mode/energy are
- *  numbers or null. */
+ *  numbers or null. Throws CsvFormatError when there are no rows. */
 export function readRows(text, fileName = "CSV") {
   const { header, records } = readTable(text, fileName);
+  if (!records.length) throw new CsvFormatError(`${fileName}: this CSV has column headings but no tracks.`, "no tracks in it");
   const col = (name) => header.indexOf(name);
   const artistCol = ARTIST_COLUMNS.map(col).find((i) => i >= 0) ?? -1;
   const get = (rec, i) => (i >= 0 ? (rec[i] ?? "").trim() : "");

@@ -45,6 +45,7 @@ let running = false;
 let owned = null; // the user's own playlists, once fetched
 let loadingOwned = false;
 let setupWanted = false; // Import was clicked before an app was set up
+let keepApp = null; // puts back the app that Change app forgot, until another is saved
 let pendingAuth = null; // {verifier, state} while sign-in runs in a popup
 let checking = null; // AbortController while the review is being prepared
 let popupClosed = false; // the sign-in window went away without an answer (yet)
@@ -998,6 +999,7 @@ function useTypedClientId() {
   const typed = $("client-id").value.trim();
   if (!isValidClientId(typed)) return render();
   saveClientId(local, typed);
+  keepApp = null;
   $("client-id").value = "";
   authMessage("");
   render();
@@ -1006,7 +1008,7 @@ function useTypedClientId() {
 function changeApp() {
   if (running) return;
   const previous = loadClientId(local);
-  forgetApp(local);
+  keepApp = forgetApp(local);
   owned = null;
   plans = null;
   setupWanted = true;
@@ -1015,6 +1017,17 @@ function changeApp() {
   render();
   $("client-id").focus();
   $("client-id").select();
+}
+
+/** Escape in the form that Change app opened: go back to the app as it was. */
+function cancelChangeApp() {
+  if (!keepApp) return;
+  keepApp();
+  keepApp = null;
+  $("client-id").value = "";
+  render();
+  $("change-app").focus();
+  loadOwned();
 }
 
 // ---------- Step 3: review, then write ----------
@@ -1357,6 +1370,9 @@ $("copy-redirect").addEventListener("click", async () => {
 $("client-id").addEventListener("input", render);
 $("client-id").addEventListener("keydown", (e) => {
   if (e.key === "Enter") useTypedClientId();
+});
+$("setup").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cancelChangeApp();
 });
 $("save-client-id").addEventListener("click", useTypedClientId);
 $("change-app").addEventListener("click", changeApp);
